@@ -507,7 +507,37 @@ function showGame() {
   void newGame()
 }
 
+function markNativeShell() {
+  try {
+    const cap = (
+      window as unknown as {
+        Capacitor?: { isNativePlatform?: () => boolean }
+      }
+    ).Capacitor
+    if (cap?.isNativePlatform?.()) {
+      document.documentElement.classList.add('is-native')
+    }
+  } catch {
+    /* web */
+  }
+}
+
+function bindViewportFit() {
+  const relayout = () => {
+    if (!gameMounted) return
+    boardView.renderSync(state.tiles, state.activeId)
+  }
+  // Android WebView viewport can change without a window resize
+  window.visualViewport?.addEventListener('resize', relayout)
+  window.visualViewport?.addEventListener('scroll', relayout)
+  window.addEventListener('orientationchange', () => {
+    window.setTimeout(relayout, 80)
+  })
+}
+
 async function boot() {
+  markNativeShell()
+  bindViewportFit()
   try {
     await ensureMaterialsReady()
   } catch (err) {
