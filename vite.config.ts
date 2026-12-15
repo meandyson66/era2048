@@ -1,10 +1,8 @@
 import { defineConfig } from 'vite'
 
-/** Relative base works for GitHub Pages and Capacitor WebView */
+// GitHub Pages: /era2048/ ; Capacitor / local: ./
+const isPages = process.env.GITHUB_PAGES === 'true'
+
 export default defineConfig({
-  base: './',
-  build: {
-    outDir: 'dist',
-    assetsDir: 'assets',
-  },
+  base: isPages ? '/era2048/' : './',
 })

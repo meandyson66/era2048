@@ -1,37 +1,40 @@
 # Era2048 — 时空折叠
 
-创意 2048：底部新块左右移动、松手向上冲；相邻同数自动融合；氛围随时代变化。
+创意 2048：方块合并 + 时代氛围（燧火 → 青铜 → 蒸汽 → 霓虹 → 轨道 → 奇点）。
 
-支持 **网页版** 与 **安卓版**（Capacitor）。
+| 平台 | 说明 |
+|------|------|
+| **网页版** | GitHub Pages 自动部署 |
+| **安卓版** | Capacitor 封装，CI 产出 Debug APK |
 
-## 网页版
+## 在线游玩
 
-本地开发：
+推送到 `main` 后约 1～2 分钟可访问：
+
+**https://meandyson66.github.io/era2048/**
+
+（需在仓库 Settings → Pages 选择 **GitHub Actions** 作为源。）
+
+## 本地开发（网页）
 
 ```bash
 npm install
 npm run dev
 ```
 
-生产构建：
-
 ```bash
 npm run build
 npm run preview
 ```
 
-推送到 `main` 后，GitHub Actions 会自动部署到 **GitHub Pages**。
-
-仓库 Settings → Pages → Source 选 **GitHub Actions**。
-
 ## 安卓版
 
-基于 Capacitor，把同一套网页包进原生 WebView。
+### 环境
 
-### 本机（推荐 Android Studio）
+- Node.js 22+
+- [Android Studio](https://developer.android.com/studio)（SDK + 模拟器或真机）
 
-1. 安装 [Android Studio](https://developer.android.com/studio) 与 JDK 17+
-2. 构建并同步：
+### 同步并打开工程
 
 ```bash
 npm install
@@ -39,23 +42,18 @@ npm run android:sync
 npm run android:open
 ```
 
-3. 在 Android Studio 里 Run / Build → Generate Signed Bundle / APK
+在 Android Studio 中 Run 即可安装到设备。
 
-### CI 产物
+### CI 下载 APK
 
-推送到 `main` 时，`Build Android APK` 工作流会上传 **debug APK**（Actions → Artifacts）。
+GitHub → **Actions** → **Build Android APK** → 最新运行 → Artifacts → `era2048-debug-apk`
 
 ## 操作
 
-- 底部新块：左右拖动换列，松手或上滑发射
-- 键盘：← → 平移，↑ / 空格向上
-- 相邻相同数字自动融合（含三个连着 → ×4）
+- 新方块从**底部升起**
+- **左右拖**：换列；**放手 / 上滑**：向上冲并合并
+- 键盘：← → 平移，↑ / 空格发射
+- 相邻相同数字自动融合（含三连 ×4）
 - 每局一次「回溯」
 
-棋盘为 **8×8**，全屏铺满。
-
-## 技术栈
-
-- Vite + TypeScript
-- Capacitor 7（Android）
-- GitHub Pages + Actions
+棋盘 **8×8**，顶部精简 HUD，游戏区贴边铺满。

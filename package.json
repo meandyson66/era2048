@@ -3,7 +3,6 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Era2048 — 时空折叠：网页版与安卓版创意 2048",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

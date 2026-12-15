@@ -2,10 +2,9 @@ node_modules
 dist
 .DS_Store
 *.local
-.env
-.env.*
-
-# Capacitor / Android
+.idea
+.vscode
+*.log
 android/.gradle
 android/app/build
 android/build
@@ -16,4 +15,3 @@ android/.idea
 *.apk
 *.aab
 *.keystore
-*.jks

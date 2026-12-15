@@ -1,4 +1,4 @@
-name: Deploy Web
+name: Deploy Web (GitHub Pages)
 
 on:
   push:
@@ -25,6 +25,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          GITHUB_PAGES: 'true'
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
