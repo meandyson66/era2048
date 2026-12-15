@@ -5,7 +5,7 @@
 | 平台 | 说明 |
 |------|------|
 | **网页版** | GitHub Pages 自动部署 |
-| **安卓版** | Capacitor 封装，CI 产出 Debug APK |
+| **安卓版** | [Releases 下载 APK](https://github.com/meandyson66/era2048/releases/latest) |
 
 ## 在线游玩
 
@@ -14,6 +14,14 @@
 **https://meandyson66.github.io/era2048/**
 
 （需在仓库 Settings → Pages 选择 **GitHub Actions** 作为源。）
+
+## 安卓下载（推荐）
+
+每次 `main` 构建成功后会更新 **GitHub Releases**：
+
+**https://github.com/meandyson66/era2048/releases/latest**
+
+下载附件 `era2048-android.apk`，手机允许未知来源后安装即可。
 
 ## 本地开发（网页）
 
@@ -44,9 +52,10 @@ npm run android:open
 
 在 Android Studio 中 Run 即可安装到设备。
 
-### CI 下载 APK
+### 开发者：从 Actions 取构建产物
 
-GitHub → **Actions** → **Build Android APK** → 最新运行 → Artifacts → `era2048-debug-apk`
+GitHub → **Actions** → **Build Android APK** → Artifacts → `era2048-debug-apk`  
+（一般用户请用上面的 [Releases](https://github.com/meandyson66/era2048/releases/latest)。）
 
 ## 操作
 

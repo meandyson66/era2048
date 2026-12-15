@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -28,7 +31,37 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Prepare release asset
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/era2048-android.apk
+          VERSION=$(node -p "require('./package.json').version")
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SHA_SHORT=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
           name: era2048-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: dist-apk/era2048-android.apk
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: Era2048 Android ${{ env.APP_VERSION }}
+          body: |
+            ## 安卓版下载
+
+            - 文件：`era2048-android.apk`（Debug 包，可直接安装）
+            - 版本：`${{ env.APP_VERSION }}`
+            - 提交：`${{ env.SHA_SHORT }}`
+
+            ### 安装说明
+            1. 用手机下载 APK
+            2. 允许「未知来源」安装
+            3. 打开安装即可游玩
+
+            网页版：https://meandyson66.github.io/era2048/
+          files: dist-apk/era2048-android.apk
+          make_latest: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
