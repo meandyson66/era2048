@@ -3,6 +3,7 @@ import type { AutoMergeEvent, CompactShift } from '../game/board'
 import { COLS, ROWS } from '../game/config'
 import type { Tile, TileMotion } from '../game/tiles'
 import { resolveTileMaterial } from '../materials'
+import { formatCompact } from '../util/formatCompact'
 
 const SLIDE_MS = 140
 /** Keyboard / discrete nudge only — drag uses finger follow */
@@ -212,7 +213,7 @@ export class BoardView {
     const { cellW, cellH, x, y } = this.coords(index)
     const el = document.createElement('div')
     el.className = 'fx-float'
-    el.textContent = `+${amount}`
+    el.textContent = `+${formatCompact(amount)}`
     el.style.left = `${x + cellW / 2}px`
     el.style.top = `${y + cellH * 0.15}px`
     this.fxLayer.appendChild(el)
@@ -232,19 +233,21 @@ export class BoardView {
 
   private paintContent(el: HTMLElement, value: number) {
     const mat = resolveTileMaterial(value)
+    const label = formatCompact(value)
     el.dataset.v = String(value)
-    el.dataset.digits = String(String(value).length)
+    el.dataset.digits = String(label.length)
     el.dataset.material = mat.def.kind
     el.dataset.matName = mat.def.name
     el.dataset.inkTone = inkTone(mat.def.ink)
     el.setAttribute('aria-label', String(value))
+    el.setAttribute('title', String(value))
     el.style.setProperty('--tile-face', mat.def.base)
     el.style.setProperty('--tile-edge', mat.def.edge)
     el.style.setProperty('--tile-ink', mat.def.ink)
     el.style.setProperty('--tile-stroke-color', mat.def.stroke)
     el.style.setProperty('--tile-glow', mat.def.glow)
-    // Photo tiles already include engraved digits — use texture as-is, no overlay.
-    const baked = Boolean(mat.textureUrl && mat.bakedDigits)
+    // Baked engraving only when the on-tile text still matches the raw value
+    const baked = Boolean(mat.textureUrl && mat.bakedDigits && label === String(value))
     if (mat.textureUrl) {
       if (baked) el.dataset.bakedDigits = '1'
       else delete el.dataset.bakedDigits
@@ -258,7 +261,7 @@ export class BoardView {
         <div class="tile-mat" aria-hidden="true"></div>
         <div class="tile-sheen" aria-hidden="true"></div>
         <div class="tile-copy" ${baked ? 'hidden' : ''}>
-          <div class="tile-value">${value}</div>
+          <div class="tile-value">${label}</div>
         </div>
       </div>
     `

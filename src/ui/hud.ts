@@ -1,15 +1,8 @@
-/** Compact HUD numbers so 10-digit scores do not blow the fixed score boxes. */
+import { formatCompact } from '../util/formatCompact'
+
+/** HUD uses the same K/M/B/T compact style as tiles. */
 function formatScore(n: number): string {
-  const v = Math.max(0, Math.floor(Number.isFinite(n) ? n : 0))
-  if (v < 10_000) return String(v)
-  if (v < 100_000_000) {
-    const w = v / 10_000
-    const digits = w >= 100 ? 0 : w >= 10 ? 1 : 2
-    return `${w.toFixed(digits)}万`
-  }
-  const y = v / 100_000_000
-  const digits = y >= 100 ? 0 : y >= 10 ? 1 : 2
-  return `${y.toFixed(digits)}亿`
+  return formatCompact(n)
 }
 
 export class Hud {
