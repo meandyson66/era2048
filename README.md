@@ -21,7 +21,7 @@
 
 **https://github.com/meandyson66/era2048/releases/latest**
 
-下载附件 `era2048-android.apk`，手机允许未知来源后安装即可。
+下载附件 `era2048-android.apk`。若已安装旧版，请先卸载再装，以免仍是旧包。手机需允许「未知来源」。
 
 ## 本地开发（网页）
 

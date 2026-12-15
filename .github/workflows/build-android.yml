@@ -31,6 +31,12 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Verify web assets synced into Android
+        run: |
+          test -f android/app/src/main/assets/public/index.html
+          test -f android/app/src/main/assets/public/textures/tiles/2.png
+          test -f android/app/src/main/assets/public/textures/backgrounds/wood.png
+          echo "Texture assets OK"
       - name: Prepare release asset
         run: |
           mkdir -p dist-apk
@@ -45,19 +51,20 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-latest
-          name: Era2048 Android ${{ env.APP_VERSION }}
+          tag_name: v${{ env.APP_VERSION }}
+          name: Era2048 Android v${{ env.APP_VERSION }}
           body: |
             ## 安卓版下载
 
-            - 文件：`era2048-android.apk`（Debug 包，可直接安装）
-            - 版本：`${{ env.APP_VERSION }}`
+            - 文件：`era2048-android.apk`（可直接安装）
+            - 版本：`v${{ env.APP_VERSION }}`
             - 提交：`${{ env.SHA_SHORT }}`
+            - 修复：贴图路径 / 方块数字显示（Capacitor）
 
             ### 安装说明
-            1. 用手机下载 APK
-            2. 允许「未知来源」安装
-            3. 打开安装即可游玩
+            1. 先卸载旧版 Era2048（避免装到旧包）
+            2. 下载本页的 `era2048-android.apk`
+            3. 允许「未知来源」后安装
 
             网页版：https://meandyson66.github.io/era2048/
           files: dist-apk/era2048-android.apk

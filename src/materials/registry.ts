@@ -19,15 +19,28 @@ const bakedDigitTiles = new Set<number>()
 
 let ready: Promise<void> | null = null
 
-/** Resolve config paths like `/textures/...` against Vite `base` (e.g. `/era2048/`). */
+function isNativeApp(): boolean {
+  try {
+    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
+      .Capacitor
+    return Boolean(cap?.isNativePlatform?.())
+  } catch {
+    return false
+  }
+}
+
+/** Resolve config paths like `/textures/...` against Vite `base` / Capacitor origin. */
 function resolveAssetPath(path: string): string {
   if (!path) return path
   if (/^(https?:|data:|blob:)/i.test(path)) return path
+  const cleaned = path.replace(/^\//, '')
   const base = import.meta.env.BASE_URL || '/'
-  if (path.startsWith('/')) {
-    return `${base.replace(/\/?$/, '/')}${path.replace(/^\//, '')}`
+  // Capacitor (androidScheme https://localhost) & relative builds: origin-absolute
+  if (base === './' || base === '.' || base === '') {
+    return `/${cleaned}`
   }
-  return `${base.replace(/\/?$/, '/')}${path}`
+  const prefix = base.endsWith('/') ? base : `${base}/`
+  return `${prefix}${cleaned}`
 }
 
 export function getMaterialConfig(): MaterialConfig {
@@ -76,8 +89,10 @@ function tryLoadExternal(path: string): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image()
     const resolved = resolveAssetPath(path)
-    // Cache-bust so refreshed crops always load
-    const url = `${resolved}${resolved.includes('?') ? '&' : '?'}v=${Date.now()}`
+    // Cache-bust on web only — query strings break Capacitor Android asset lookup
+    const url = isNativeApp()
+      ? resolved
+      : `${resolved}${resolved.includes('?') ? '&' : '?'}v=${Date.now()}`
     img.onload = () => resolve(url)
     img.onerror = () => resolve(null)
     img.src = url
