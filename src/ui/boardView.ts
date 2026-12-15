@@ -80,7 +80,11 @@ export class BoardView {
     this.light.style.background = 'none'
   }
 
-  /** Square tiles with tight gaps; leftover space is padding (no stretch). */
+  /**
+   * Square tiles with tight gaps; leftover space is padding (no stretch).
+   * Vertical leftover goes under the grid so packed tiles flush to the top
+   * (centering left a visible gap on tall Android screens).
+   */
   private cellMetrics() {
     const layer = this.tilesLayer.getBoundingClientRect()
     const wrap = this.root.querySelector('.board-wrap') as HTMLElement
@@ -94,13 +98,12 @@ export class BoardView {
     const cellFromH = (h - gap * (ROWS - 1)) / ROWS
     const cell = Math.max(8, Math.min(cellFromW, cellFromH))
     const usedW = cell * COLS + gap * (COLS - 1)
-    const usedH = cell * ROWS + gap * (ROWS - 1)
     return {
       cell,
       gapX: gap,
       gapY: gap,
       padX: Math.max(0, w - usedW) / 2,
-      padY: Math.max(0, h - usedH) / 2,
+      padY: 0,
     }
   }
 
