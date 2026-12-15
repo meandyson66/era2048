@@ -1,0 +1,213 @@
+/* Material-era atmosphere plates + board base */
+
+.atmosphere.material-atmosphere,
+.material-atmosphere {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: #0a0a10;
+}
+
+.mat-layer {
+  position: absolute;
+  inset: -6%;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  opacity: 0;
+  /* Tiny soften — photo-extended grain stays readable */
+  filter: blur(1.2px) saturate(1.15) contrast(1.06) brightness(0.9);
+  transform: scale(1.05);
+  transition: opacity 1100ms ease;
+}
+
+.mat-layer.is-front {
+  opacity: 1;
+}
+
+.board-wrap {
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.12)),
+    radial-gradient(80% 70% at 50% 0%, var(--glow), transparent 55%),
+    var(--board-void);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 -18px 36px rgba(0, 0, 0, 0.28);
+  transition:
+    background-color 900ms var(--ease-out),
+    box-shadow 900ms var(--ease-out),
+    filter 900ms var(--ease-out);
+}
+
+/* Board bed: real material plate, continuous cover (no tile splice) */
+.board-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--era-bg, none) center / cover no-repeat;
+  filter: saturate(1.1) contrast(1.05) brightness(0.82);
+  opacity: 0.78;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 900ms var(--ease-out), filter 900ms var(--ease-out);
+}
+
+.board-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(120% 80% at 50% -10%, rgba(255, 255, 255, 0.07), transparent 45%),
+    linear-gradient(to bottom, transparent 55%, rgba(0, 0, 0, 0.28));
+  mix-blend-mode: soft-light;
+  opacity: 0.85;
+}
+
+[data-era='wood'] {
+  --bg-deep: #1a120c;
+  --bg-mid: #2a1c12;
+  --bg-top: #3d2a18;
+  --bg-spot: rgba(196, 150, 90, 0.12);
+  --bg-haze: rgba(80, 48, 24, 0.2);
+}
+
+[data-era='stone'] {
+  --bg-deep: #101418;
+  --bg-mid: #1a2228;
+  --bg-top: #2a343c;
+  --bg-spot: rgba(140, 160, 175, 0.1);
+  --bg-haze: rgba(40, 50, 60, 0.22);
+}
+
+[data-era='metal'] {
+  --bg-deep: #0c1014;
+  --bg-mid: #181e26;
+  --bg-top: #2a3340;
+  --bg-spot: rgba(215, 180, 100, 0.1);
+  --bg-haze: rgba(60, 70, 85, 0.2);
+}
+
+[data-era='diamond'] {
+  --bg-deep: #080c18;
+  --bg-mid: #101828;
+  --bg-top: #1c2a48;
+  --bg-spot: rgba(154, 215, 255, 0.14);
+  --bg-haze: rgba(40, 60, 110, 0.22);
+}
+
+[data-era='wood'] .mat-layer {
+  filter: blur(1px) saturate(1.2) contrast(1.08) brightness(0.88);
+}
+
+[data-era='stone'] .mat-layer {
+  filter: blur(1.2px) saturate(1.05) contrast(1.1) brightness(0.86);
+}
+
+[data-era='metal'] .mat-layer {
+  filter: blur(0.8px) saturate(1.12) contrast(1.12) brightness(0.88);
+}
+
+[data-era='diamond'] .mat-layer {
+  filter: blur(1.5px) saturate(1.22) contrast(1.06) brightness(0.84);
+}
+
+.fx-burst[data-material='wood'] {
+  background: radial-gradient(circle, rgba(210, 170, 110, 0.55), transparent 65%);
+}
+.fx-burst[data-material='stone'] {
+  background: radial-gradient(circle, rgba(180, 190, 200, 0.5), transparent 65%);
+}
+.fx-burst[data-material='metal'] {
+  background: radial-gradient(circle, rgba(240, 210, 120, 0.55), transparent 60%);
+}
+.fx-burst[data-material='diamond'] {
+  background: radial-gradient(circle, rgba(200, 240, 255, 0.65), transparent 58%);
+}
+
+/* Number carve: dark ink (burned/recessed into light faces) */
+.tile[data-ink-tone='dark'] .tile-value {
+  text-shadow:
+    0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 3px rgba(0, 0, 0, 0.3);
+}
+
+.tile[data-material='wood'][data-ink-tone='dark'] .tile-value {
+  text-shadow:
+    0 -1px 0 rgba(40, 20, 8, 0.55),
+    0 1px 0 rgba(255, 236, 210, 0.5),
+    0 2px 3px rgba(30, 16, 6, 0.35);
+}
+
+/* Light ink on dark faces (e.g. 16 黑胡桃): deeper groove so carve reads */
+.tile[data-ink-tone='light'] .tile-value {
+  text-shadow:
+    0 -1px 0 rgba(0, 0, 0, 0.75),
+    0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 4px rgba(0, 0, 0, 0.5),
+    0 3px 6px rgba(0, 0, 0, 0.28);
+}
+
+.tile[data-material='wood'][data-ink-tone='light'] .tile-value {
+  text-shadow:
+    0 -1px 0 rgba(8, 4, 2, 0.85),
+    0 1px 0 rgba(255, 230, 200, 0.35),
+    0 2px 4px rgba(0, 0, 0, 0.55),
+    0 3px 8px rgba(20, 8, 4, 0.4);
+}
+
+.tile[data-material='stone'][data-ink-tone='light'] .tile-value {
+  text-shadow:
+    0 -1px 0 rgba(8, 12, 16, 0.7),
+    0 1px 0 rgba(230, 236, 242, 0.35),
+    0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.tile[data-material='metal'][data-ink-tone='light'] .tile-value {
+  text-shadow:
+    0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 1px 0 rgba(255, 245, 220, 0.4),
+    0 2px 3px rgba(0, 0, 0, 0.45),
+    0 0 6px rgba(255, 220, 140, 0.12);
+}
+
+.tile[data-material='diamond'][data-ink-tone='light'] .tile-value {
+  text-shadow:
+    0 -1px 0 rgba(4, 12, 28, 0.65),
+    0 1px 0 rgba(230, 245, 255, 0.45),
+    0 2px 4px rgba(0, 0, 0, 0.4),
+    0 0 8px rgba(160, 220, 255, 0.18);
+}
+
+.materials-boot {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: #0a0a10;
+  color: #f4eefc;
+  font-family: var(--font-body, sans-serif);
+  letter-spacing: 0.04em;
+}
+
+.materials-boot span {
+  opacity: 0.8;
+  animation: boot-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes boot-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}

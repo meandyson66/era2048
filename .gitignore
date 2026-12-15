@@ -15,3 +15,11 @@ android/.idea
 *.apk
 *.aab
 *.keystore
+_crop_trials/
+_crop_trials2/
+_edges.png
+_ref_full.png
+*.webp.bak
+
+__pycache__/
+*.pyc

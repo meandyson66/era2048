@@ -1,70 +1,31 @@
-/* Era-specific dark overlays */
+/* Era accents — deepen material read without covering grain */
 
-[data-era='ember'] .atmosphere {
-  animation: bg-shift 10s ease-in-out infinite alternate, ember-breathe 8s ease-in-out infinite alternate;
-}
-
-@keyframes ember-breathe {
-  from {
-    filter: saturate(1.05) hue-rotate(-4deg) brightness(0.95);
-  }
-  to {
-    filter: saturate(1.25) hue-rotate(8deg) brightness(1.08);
-  }
-}
-
-[data-era='bronze'] .atmosphere::before {
+[data-era='wood'] .atmosphere::after {
   background:
-    radial-gradient(circle at 25% 35%, rgba(80, 255, 160, 0.16), transparent 30%),
-    radial-gradient(circle at 78% 55%, rgba(40, 200, 120, 0.12), transparent 34%);
+    radial-gradient(ellipse at 30% 20%, rgba(180, 120, 60, 0.08), transparent 40%),
+    radial-gradient(ellipse at center, transparent 38%, rgba(14, 8, 4, 0.62));
 }
 
-[data-era='steam'] .atmosphere::before {
-  content: '';
-  position: absolute;
-  inset: -10%;
+[data-era='stone'] .atmosphere::after {
   background:
-    radial-gradient(circle at 20% 40%, rgba(180, 230, 255, 0.12), transparent 32%),
-    radial-gradient(circle at 70% 60%, rgba(80, 180, 255, 0.1), transparent 36%);
-  animation: drift 12s ease-in-out infinite alternate;
+    radial-gradient(ellipse at 70% 25%, rgba(150, 165, 175, 0.06), transparent 42%),
+    radial-gradient(ellipse at center, transparent 38%, rgba(4, 8, 12, 0.64));
 }
 
-[data-era='neon'] .atmosphere {
+[data-era='metal'] .atmosphere::after {
   background:
-    radial-gradient(800px 600px at 15% 20%, rgba(255, 45, 149, 0.28), transparent 55%),
-    radial-gradient(760px 620px at 85% 25%, rgba(0, 245, 212, 0.18), transparent 52%),
-    radial-gradient(900px 700px at 50% 90%, rgba(140, 60, 255, 0.22), transparent 58%),
-    linear-gradient(135deg, #0c0616, #140a24 40%, #0a1a22 75%, #12081c);
+    linear-gradient(125deg, rgba(255, 220, 160, 0.05), transparent 40%, rgba(120, 160, 200, 0.04)),
+    radial-gradient(ellipse at center, transparent 36%, rgba(4, 6, 10, 0.66));
 }
 
-[data-era='orbit'] .atmosphere::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image:
-    radial-gradient(2px 2px at 18% 28%, rgba(180, 160, 255, 0.75), transparent),
-    radial-gradient(2px 2px at 72% 18%, rgba(255, 255, 255, 0.7), transparent),
-    radial-gradient(2.5px 2.5px at 42% 78%, rgba(0, 200, 255, 0.65), transparent),
-    radial-gradient(2px 2px at 86% 62%, rgba(255, 120, 200, 0.55), transparent),
-    radial-gradient(1.5px 1.5px at 55% 40%, rgba(255, 255, 255, 0.55), transparent);
-  opacity: 0.7;
-  animation: drift 16s ease-in-out infinite alternate;
-}
-
-[data-era='singularity'] .atmosphere {
+[data-era='diamond'] .atmosphere::after {
   background:
-    radial-gradient(circle at 50% 45%, rgba(255, 230, 160, 0.12), transparent 32%),
-    radial-gradient(700px 560px at 20% 20%, rgba(255, 80, 180, 0.22), transparent 50%),
-    radial-gradient(700px 560px at 80% 25%, rgba(180, 100, 255, 0.2), transparent 50%),
-    radial-gradient(800px 640px at 50% 90%, rgba(100, 60, 180, 0.25), transparent 55%),
-    linear-gradient(160deg, #08040f, #160a22 50%, #0c0618);
+    radial-gradient(circle at 48% 32%, rgba(170, 220, 255, 0.14), transparent 32%),
+    radial-gradient(circle at 62% 58%, rgba(200, 140, 255, 0.06), transparent 28%),
+    radial-gradient(ellipse at center, transparent 34%, rgba(2, 4, 14, 0.68));
 }
 
-@keyframes drift {
-  from {
-    transform: translate3d(-2%, 0, 0);
-  }
-  to {
-    transform: translate3d(2%, -1%, 0);
-  }
+[data-era='diamond'] body,
+body.singularity-pulse {
+  animation: none;
 }

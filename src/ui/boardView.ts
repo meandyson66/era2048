@@ -1,15 +1,31 @@
 import { playMerge, playSpawn } from '../audio/sfx'
-import type { AutoMergeEvent } from '../game/board'
-import { SIZE } from '../game/config'
+import type { AutoMergeEvent, CompactShift } from '../game/board'
+import { COLS, ROWS } from '../game/config'
 import type { Tile, TileMotion } from '../game/tiles'
+import { resolveTileMaterial } from '../materials'
 
 const SLIDE_MS = 220
-const ACTIVE_STEP_MS = 130
+const ACTIVE_STEP_MS = 220
 const FUSE_MS = 480
 const MERGE_MS = 560
 const SPAWN_MS = 260
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
 const SPRING = 'cubic-bezier(0.34, 1.45, 0.64, 1)'
+/** Horizontal nudge — smooth ease, no spring overshoot */
+const SLIDE_SIDE = 'cubic-bezier(0.25, 0.1, 0.25, 1)'
+
+/** Relative luminance → light ink needs inverted carve shadows. */
+function inkTone(ink: string): 'light' | 'dark' {
+  const m = ink.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
+  if (!m) return 'light'
+  let h = m[1]
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const r = parseInt(h.slice(0, 2), 16) / 255
+  const g = parseInt(h.slice(2, 4), 16) / 255
+  const b = parseInt(h.slice(4, 6), 16) / 255
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return y >= 0.45 ? 'light' : 'dark'
+}
 
 export class BoardView {
   readonly root: HTMLElement
@@ -60,53 +76,54 @@ export class BoardView {
     return this.animating
   }
 
-  setLight(nx: number, ny: number) {
-    const x = Math.min(1, Math.max(0, nx))
-    const y = Math.min(1, Math.max(0, ny))
-    this.scene.style.setProperty('--lx', `${(x * 100).toFixed(1)}%`)
-    this.scene.style.setProperty('--ly', `${(y * 100).toFixed(1)}%`)
-    this.scene.style.setProperty('--tilt-x', `0deg`)
-    this.scene.style.setProperty('--tilt-y', `0deg`)
-    this.light.style.background = `
-      radial-gradient(
-        420px 320px at ${x * 100}% ${y * 100}%,
-        rgba(255, 236, 200, 0.16),
-        transparent 60%
-      )
-    `
+  setLight(_nx: number, _ny: number) {
+    // Pointer glow disabled
+    this.light.style.background = 'none'
   }
 
+  /** Square tiles with tight gaps; leftover space is padding (no stretch). */
   private cellMetrics() {
     const layer = this.tilesLayer.getBoundingClientRect()
     const wrap = this.root.querySelector('.board-wrap') as HTMLElement
     const gap =
       parseFloat(getComputedStyle(wrap).getPropertyValue('--tile-gap')) ||
       parseFloat(getComputedStyle(wrap).paddingLeft) ||
-      4
-    const cellW = Math.max(8, (layer.width - gap * (SIZE - 1)) / SIZE)
-    const cellH = Math.max(8, (layer.height - gap * (SIZE - 1)) / SIZE)
-    return { cellW, cellH, gap }
+      3
+    const w = Math.max(1, layer.width)
+    const h = Math.max(1, layer.height)
+    const cellFromW = (w - gap * (COLS - 1)) / COLS
+    const cellFromH = (h - gap * (ROWS - 1)) / ROWS
+    const cell = Math.max(8, Math.min(cellFromW, cellFromH))
+    const usedW = cell * COLS + gap * (COLS - 1)
+    const usedH = cell * ROWS + gap * (ROWS - 1)
+    return {
+      cell,
+      gapX: gap,
+      gapY: gap,
+      padX: Math.max(0, w - usedW) / 2,
+      padY: Math.max(0, h - usedH) / 2,
+    }
   }
 
   private coords(index: number) {
-    const { cellW, cellH, gap } = this.cellMetrics()
-    const row = Math.floor(index / SIZE)
-    const col = index % SIZE
+    const { cell, gapX, gapY, padX, padY } = this.cellMetrics()
+    const row = Math.floor(index / COLS)
+    const col = index % COLS
     return {
-      cellW,
-      cellH,
-      /** @deprecated use cellW — kept for call sites needing a single size */
-      cell: cellW,
-      gap,
-      x: col * (cellW + gap),
-      y: row * (cellH + gap),
+      cell,
+      cellW: cell,
+      cellH: cell,
+      gapX,
+      gapY,
+      x: padX + col * (cell + gapX),
+      y: padY + row * (cell + gapY),
     }
   }
 
   private place(el: HTMLElement, index: number, animate: boolean) {
-    const { cellW, cellH, x, y } = this.coords(index)
-    el.style.width = `${cellW}px`
-    el.style.height = `${cellH}px`
+    const { cell, x, y } = this.coords(index)
+    el.style.width = `${cell}px`
+    el.style.height = `${cell}px`
     el.style.opacity = '1'
     el.style.transition = animate ? `transform ${SLIDE_MS}ms ${EASE}` : 'none'
     el.style.transform = `translate3d(${x}px, ${y}px, 0)`
@@ -114,18 +131,18 @@ export class BoardView {
 
   /** Rise into the cell from below the board */
   private async riseFromBottom(el: HTMLElement, index: number) {
-    const { cellW, cellH, x, y } = this.coords(index)
-    el.style.width = `${cellW}px`
-    el.style.height = `${cellH}px`
+    const { cell, x, y } = this.coords(index)
+    el.style.width = `${cell}px`
+    el.style.height = `${cell}px`
     el.style.transition = 'none'
     el.style.opacity = '0'
-    el.style.transform = `translate3d(${x}px, ${y + cellH * 1.55}px, 0) scale(0.86)`
+    el.style.transform = `translate3d(${x}px, ${y + cell * 1.55}px, 0) scale(0.86)`
     void el.offsetWidth
     el.style.transition = `transform ${SPAWN_MS}ms ${SPRING}, opacity ${SPAWN_MS * 0.7}ms ease`
     el.style.opacity = '1'
     el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1)`
     await wait(SPAWN_MS)
-    this.spawnBurst(index)
+    this.spawnBurst(index, Number(el.dataset.v || 2))
     playSpawn()
   }
 
@@ -135,7 +152,7 @@ export class BoardView {
     this.paintContent(el, newValue)
     el.classList.add('is-merged')
     this.place(el, index, false)
-    this.spawnBurst(index)
+    this.spawnBurst(index, newValue)
     playMerge(newValue)
     await wait(MERGE_MS)
     el.classList.remove('is-merged')
@@ -150,34 +167,54 @@ export class BoardView {
 
   spawnScoreFloat(index: number, amount: number) {
     if (amount <= 0) return
-    const { cellW, cellH, x, y } = this.coords(index)
+    const { cell, x, y } = this.coords(index)
     const el = document.createElement('div')
     el.className = 'fx-float'
     el.textContent = `+${amount}`
-    el.style.left = `${x + cellW / 2}px`
-    el.style.top = `${y + cellH * 0.15}px`
+    el.style.left = `${x + cell / 2}px`
+    el.style.top = `${y + cell * 0.15}px`
     this.fxLayer.appendChild(el)
     window.setTimeout(() => el.remove(), 800)
   }
 
-  private spawnBurst(index: number) {
-    const { cellW, cellH, x, y } = this.coords(index)
+  private spawnBurst(index: number, value = 2) {
+    const { cell, x, y } = this.coords(index)
     const el = document.createElement('div')
     el.className = 'fx-burst'
-    el.style.left = `${x + cellW / 2}px`
-    el.style.top = `${y + cellH / 2}px`
+    el.dataset.material = resolveTileMaterial(value).def.kind
+    el.style.left = `${x + cell / 2}px`
+    el.style.top = `${y + cell / 2}px`
     this.fxLayer.appendChild(el)
     window.setTimeout(() => el.remove(), 520)
   }
 
   private paintContent(el: HTMLElement, value: number) {
+    const mat = resolveTileMaterial(value)
     el.dataset.v = String(value)
     el.dataset.digits = String(String(value).length)
+    el.dataset.material = mat.def.kind
+    el.dataset.matName = mat.def.name
+    el.dataset.inkTone = inkTone(mat.def.ink)
+    el.setAttribute('aria-label', String(value))
+    el.style.setProperty('--tile-face', mat.def.base)
+    el.style.setProperty('--tile-edge', mat.def.edge)
+    el.style.setProperty('--tile-ink', mat.def.ink)
+    el.style.setProperty('--tile-stroke-color', mat.def.stroke)
+    el.style.setProperty('--tile-glow', mat.def.glow)
+    // Photo tiles already include engraved digits — use texture as-is, no overlay.
+    const baked = Boolean(mat.textureUrl)
+    if (baked) {
+      el.dataset.bakedDigits = '1'
+      el.style.setProperty('--tile-tex', `url("${mat.textureUrl}")`)
+    } else {
+      delete el.dataset.bakedDigits
+      el.style.removeProperty('--tile-tex')
+    }
     el.innerHTML = `
       <div class="tile-face">
-        <div class="tile-aura" aria-hidden="true"></div>
+        <div class="tile-mat" aria-hidden="true"></div>
         <div class="tile-sheen" aria-hidden="true"></div>
-        <div class="tile-copy">
+        <div class="tile-copy" ${baked ? 'hidden' : ''}>
           <div class="tile-value">${value}</div>
         </div>
       </div>
@@ -225,32 +262,32 @@ export class BoardView {
 
   /** Nearest tile above in the same column → shadow tip stops just under it */
   private guideTipY(activeIndex: number, activeId: number | null): number {
-    const col = activeIndex % SIZE
-    const row = Math.floor(activeIndex / SIZE)
+    const col = activeIndex % COLS
+    const row = Math.floor(activeIndex / COLS)
     let closestRow = -1
     for (const t of this.latestTiles) {
       if (activeId != null && t.id === activeId) continue
-      if (t.index % SIZE !== col) continue
-      const r = Math.floor(t.index / SIZE)
+      if (t.index % COLS !== col) continue
+      const r = Math.floor(t.index / COLS)
       if (r < row && r > closestRow) closestRow = r
     }
     if (closestRow < 0) return 0
-    const { y, cellH } = this.coords(closestRow * SIZE + col)
-    return y + cellH
+    const { y, cell } = this.coords(closestRow * COLS + col)
+    return y + cell
   }
 
   /** Shadow length = gap to the tile above (or to the board top if clear). */
   private updateColumnGuide(index: number, value: number, animate: boolean) {
-    const { cellW, x, y } = this.coords(index)
+    const { cell, x, y } = this.coords(index)
     const tipY = this.guideTipY(index, this.latestActiveId)
     const height = Math.max(8, y - tipY)
 
     this.guide.classList.remove('hidden')
     this.guide.dataset.v = String(value)
-    this.guide.style.width = `${cellW}px`
+    this.guide.style.width = `${cell}px`
     this.guide.style.height = `${height}px`
     this.guide.style.transition = animate
-      ? `transform ${ACTIVE_STEP_MS}ms ${SPRING}, width ${ACTIVE_STEP_MS}ms ${EASE}, height ${ACTIVE_STEP_MS}ms ${EASE}`
+      ? `transform ${ACTIVE_STEP_MS}ms ${SLIDE_SIDE}, width ${ACTIVE_STEP_MS}ms ${EASE}, height ${ACTIVE_STEP_MS}ms ${EASE}`
       : 'none'
     // Sit on top of the active tile, extending upward only across the gap
     this.guide.style.transform = `translate3d(${x}px, ${tipY}px, 0)`
@@ -306,14 +343,14 @@ export class BoardView {
       this.animating = false
       return
     }
-    const { cellW, cellH, x, y } = this.coords(from)
-    el.style.width = `${cellW}px`
-    el.style.height = `${cellH}px`
+    const { cell, x, y } = this.coords(from)
+    el.style.width = `${cell}px`
+    el.style.height = `${cell}px`
     el.style.transition = 'none'
     el.style.transform = `translate3d(${x}px, ${y}px, 0)`
     void el.offsetWidth
     const next = this.coords(to)
-    el.style.transition = `transform ${ACTIVE_STEP_MS}ms ${SPRING}`
+    el.style.transition = `transform ${ACTIVE_STEP_MS}ms ${SLIDE_SIDE}`
     el.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`
     el.classList.add('is-active')
     const value = Number(el.dataset.v || 2)
@@ -324,6 +361,7 @@ export class BoardView {
 
   async playMove(motions: TileMotion[], finalTiles: Tile[], scoreGain = 0): Promise<void> {
     this.animating = true
+    this.hideColumnGuide()
     this.pulseLaunch()
 
     const absorbed = motions.filter((m) => m.absorbed)
@@ -470,6 +508,33 @@ export class BoardView {
       ...fusions,
     ])
 
+    this.renderSync(finalTiles, activeId)
+    this.animating = false
+  }
+
+  /** Animate tiles packing upward to fill vertical gaps. */
+  async playCompacts(
+    shifts: CompactShift[],
+    finalTiles: Tile[],
+    activeId: number | null,
+  ) {
+    if (!shifts.length) {
+      this.renderSync(finalTiles, activeId)
+      return
+    }
+    this.animating = true
+    for (const s of shifts) {
+      const el = this.nodes.get(s.id)
+      if (!el) continue
+      this.place(el, s.from, false)
+    }
+    void this.tilesLayer.offsetWidth
+    for (const s of shifts) {
+      const el = this.nodes.get(s.id)
+      if (!el) continue
+      this.place(el, s.to, true)
+    }
+    await wait(SLIDE_MS)
     this.renderSync(finalTiles, activeId)
     this.animating = false
   }

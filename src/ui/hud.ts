@@ -44,7 +44,9 @@ export class Hud {
 
   setRewindEnabled(available: boolean, hasPrevious: boolean) {
     this.rewindBtn.disabled = !(available && hasPrevious)
-    this.rewindBtn.textContent = available ? '回溯' : '已用'
+    // Keep label width stable — swapping 回溯/已用 was shifting the toolbar
+    this.rewindBtn.textContent = '回溯'
+    this.rewindBtn.title = available ? '回溯' : '本局已用完回溯'
   }
 
   onRewind(handler: () => void) {

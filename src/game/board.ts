@@ -1,4 +1,4 @@
-import { SIZE, WIN_VALUE } from './config'
+import { COLS, ROWS, WIN_VALUE } from './config'
 import { spawnTile as spawnValue } from './spawn'
 import {
   boardFromTiles,
@@ -52,7 +52,7 @@ export interface AutoMergeEvent {
 }
 
 function index(row: number, col: number): number {
-  return row * SIZE + col
+  return row * COLS + col
 }
 
 function cellAt(tiles: Tile[], i: number): Tile | null {
@@ -61,19 +61,20 @@ function cellAt(tiles: Tile[], i: number): Tile | null {
 
 function lineIndices(dir: Direction, line: number): number[] {
   const cells: number[] = []
-  for (let j = 0; j < SIZE; j++) {
+  const len = dir === 'left' || dir === 'right' ? COLS : ROWS
+  for (let j = 0; j < len; j++) {
     switch (dir) {
       case 'left':
         cells.push(index(line, j))
         break
       case 'right':
-        cells.push(index(line, SIZE - 1 - j))
+        cells.push(index(line, COLS - 1 - j))
         break
       case 'up':
         cells.push(index(j, line))
         break
       case 'down':
-        cells.push(index(SIZE - 1 - j, line))
+        cells.push(index(ROWS - 1 - j, line))
         break
     }
   }
@@ -171,11 +172,11 @@ function slideLineTiles(tiles: Tile[], dir: Direction, line: number): LineSlide 
 
 export function canMove(board: number[]): boolean {
   if (board.some((v) => v === 0)) return true
-  for (let r = 0; r < SIZE; r++) {
-    for (let c = 0; c < SIZE; c++) {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
       const v = board[index(r, c)]
-      if (c + 1 < SIZE && board[index(r, c + 1)] === v) return true
-      if (r + 1 < SIZE && board[index(r + 1, c)] === v) return true
+      if (c + 1 < COLS && board[index(r, c + 1)] === v) return true
+      if (r + 1 < ROWS && board[index(r + 1, c)] === v) return true
     }
   }
   return false
@@ -196,15 +197,15 @@ export function moveActiveHorizontal(
     return { tiles, from: 0, to: 0, moved: false }
   }
 
-  const bottom = SIZE - 1
-  const col = active.index % SIZE
+  const bottom = ROWS - 1
+  const col = active.index % COLS
   const step = dir === 'left' ? -1 : 1
   const nextCol = col + step
-  if (nextCol < 0 || nextCol >= SIZE) {
+  if (nextCol < 0 || nextCol >= COLS) {
     return { tiles, from: active.index, to: active.index, moved: false }
   }
 
-  const to = bottom * SIZE + nextCol
+  const to = bottom * COLS + nextCol
   const blocked = tiles.some((t) => t.index === to && t.id !== activeId)
   if (blocked) {
     return { tiles, from: active.index, to: active.index, moved: false }
@@ -230,7 +231,8 @@ export function moveTiles(
   let scoreGain = 0
   let changed = false
 
-  for (let line = 0; line < SIZE; line++) {
+  const lineCount = dir === 'left' || dir === 'right' ? ROWS : COLS
+  for (let line = 0; line < lineCount; line++) {
     const result = slideLineTiles(tiles, dir, line)
     scoreGain += result.gain
     changed = changed || result.changed
@@ -310,14 +312,15 @@ export function cloneSnapshot(s: GameSnapshot): GameSnapshot {
 /**
  * Find adjacent equal runs and merge them.
  * - Vertical: keep the upper tile
- * - Horizontal: keep the older tile (already on board), so a new 2
- *   placed left of an existing upper-right 2 merges toward the right
+ * - Horizontal: prefer tiles that just went up / rose (preferKeepIds),
+ *   so neighbors slide into the newly arrived tile's cell
  * - 3 in a row/col → value × 4; pair → value × 2
  * Skips the active bottom tile.
  */
 export function findAdjacentAutoMerges(
   tiles: Tile[],
   excludeId: number | null,
+  preferKeepIds: ReadonlySet<number> = new Set(),
 ): AutoMergeEvent[] {
   const at = new Map(tiles.map((t) => [t.index, t]))
   const used = new Set<number>()
@@ -345,8 +348,18 @@ export function findAdjacentAutoMerges(
     for (const r of removes) used.add(r.id)
   }
 
-  /** Horizontal: keep oldest tile (smaller id = earlier on board) */
+  /** Horizontal: prefer the tile that just went up; else oldest on board */
   const pickHorizontalKeep = (group: Tile[]): Tile => {
+    const preferred = group.filter((t) => preferKeepIds.has(t.id))
+    if (preferred.length) {
+      // Among preferred, keep the one that already sits at the "arrival" cell:
+      // higher id ≈ more recent spawn/merge survivor from the up move
+      let best = preferred[0]
+      for (let i = 1; i < preferred.length; i++) {
+        if (preferred[i].id > best.id) best = preferred[i]
+      }
+      return best
+    }
     let best = group[0]
     for (let i = 1; i < group.length; i++) {
       if (group[i].id < best.id) best = group[i]
@@ -357,13 +370,13 @@ export function findAdjacentAutoMerges(
   for (const t of sorted) {
     if (!usable(t)) continue
 
-    const row = Math.floor(t.index / SIZE)
-    const col = t.index % SIZE
+    const row = Math.floor(t.index / COLS)
+    const col = t.index % COLS
 
     // Prefer triples so three-in-a-row don't stop at a pair
-    if (row + 2 < SIZE) {
-      const mid = at.get(t.index + SIZE)
-      const low = at.get(t.index + SIZE * 2)
+    if (row + 2 < ROWS) {
+      const mid = at.get(t.index + COLS)
+      const low = at.get(t.index + COLS * 2)
       if (
         usable(mid) &&
         usable(low) &&
@@ -376,14 +389,14 @@ export function findAdjacentAutoMerges(
       }
     }
 
-    if (col + 2 < SIZE) {
+    if (col + 2 < COLS) {
       const mid = at.get(t.index + 1)
       const far = at.get(t.index + 2)
       if (
         usable(mid) &&
         usable(far) &&
-        Math.floor(mid.index / SIZE) === row &&
-        Math.floor(far.index / SIZE) === row &&
+        Math.floor(mid.index / COLS) === row &&
+        Math.floor(far.index / COLS) === row &&
         mid.value === t.value &&
         far.value === t.value
       ) {
@@ -396,16 +409,16 @@ export function findAdjacentAutoMerges(
     }
 
     // Pairs
-    const below = row + 1 < SIZE ? at.get(t.index + SIZE) : undefined
+    const below = row + 1 < ROWS ? at.get(t.index + COLS) : undefined
     if (usable(below) && below.value === t.value) {
       commit(t, [below], t.value * 2)
       continue
     }
 
-    const right = col + 1 < SIZE ? at.get(t.index + 1) : undefined
+    const right = col + 1 < COLS ? at.get(t.index + 1) : undefined
     if (
       usable(right) &&
-      Math.floor(right.index / SIZE) === row &&
+      Math.floor(right.index / COLS) === row &&
       right.value === t.value
     ) {
       const keep = pickHorizontalKeep([t, right])
@@ -427,4 +440,42 @@ export function applyAutoMerges(tiles: Tile[], events: AutoMergeEvent[]): Tile[]
       const e = upgrades.get(t.id)
       return e ? { ...t, value: e.newValue, index: e.to } : t
     })
+}
+
+export interface CompactShift {
+  id: number
+  from: number
+  to: number
+}
+
+/**
+ * Pack every column toward the top — no vertical gaps.
+ * Active bottom tile stays on the bottom row and is not pulled up.
+ */
+export function compactTilesUp(
+  tiles: Tile[],
+  excludeId: number | null,
+): { tiles: Tile[]; moved: boolean; shifts: CompactShift[] } {
+  const shifts: CompactShift[] = []
+  const active = excludeId != null ? tiles.find((t) => t.id === excludeId) : undefined
+  const others = tiles.filter((t) => excludeId == null || t.id !== excludeId)
+
+  const columns: Tile[][] = Array.from({ length: COLS }, () => [])
+  for (const t of others) {
+    columns[t.index % COLS].push(t)
+  }
+
+  const next: Tile[] = []
+  for (let c = 0; c < COLS; c++) {
+    const col = columns[c].sort((a, b) => a.index - b.index)
+    const maxRow = active && active.index % COLS === c ? ROWS - 2 : ROWS - 1
+    col.forEach((t, i) => {
+      const row = Math.min(i, Math.max(0, maxRow))
+      const to = row * COLS + c
+      if (t.index !== to) shifts.push({ id: t.id, from: t.index, to })
+      next.push({ ...t, index: to })
+    })
+  }
+  if (active) next.push({ ...active })
+  return { tiles: next, moved: shifts.length > 0, shifts }
 }

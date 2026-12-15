@@ -2,12 +2,14 @@ import './styles/tokens.css'
 import './styles/layout.css'
 import './styles/tiles.css'
 import './styles/eras.css'
+import './styles/materials.css'
 
 import { isMuted, playLaunch, playShift, playWin, setMuted, unlockAudio } from './audio/sfx'
 import {
   applyAutoMerges,
   canMove,
   cloneSnapshot,
+  compactTilesUp,
   findAdjacentAutoMerges,
   hasWon,
   moveActiveHorizontal,
@@ -17,24 +19,32 @@ import {
 import { boardFromTiles, resetTileIds } from './game/tiles'
 import { eraForValue, maxTile } from './game/eras'
 import { spawnInitialTiles } from './game/spawn'
+import {
+  applyAgeTheme,
+  ensureMaterialsReady,
+  MaterialAtmosphere,
+} from './materials'
 import { BoardView } from './ui/boardView'
 import { Hud } from './ui/hud'
 import { createIntro } from './ui/intro'
 import { ParticleField } from './ui/particles'
 
-const BEST_KEY = 'era2048-best-8'
+const BEST_KEY = 'era2048-best-8x12'
 const INTRO_KEY = 'era2048-intro-seen'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = `
-  <div class="atmosphere" aria-hidden="true"></div>
+  <div class="atmosphere material-atmosphere" aria-hidden="true"></div>
   <canvas id="particles" aria-hidden="true"></canvas>
   <div class="era-flash" aria-hidden="true"></div>
+  <div class="materials-boot" id="materials-boot"><span>锻造材质中…</span></div>
   <div id="stage"></div>
 `
 
 const stage = app.querySelector<HTMLDivElement>('#stage')!
 const flashEl = app.querySelector<HTMLDivElement>('.era-flash')!
+const bootEl = app.querySelector<HTMLDivElement>('#materials-boot')!
+const atmosphere = new MaterialAtmosphere(app.querySelector('.atmosphere')!)
 const particles = new ParticleField(app.querySelector('#particles')!)
 particles.start()
 
@@ -78,8 +88,7 @@ function board() {
 function applyEra(forceShift = false) {
   const top = maxTile(board()) || 2
   const era = eraForValue(top)
-  document.documentElement.dataset.era = era.id
-  document.body.classList.toggle('singularity-pulse', era.id === 'singularity')
+  applyAgeTheme(era)
   particles.setEra(era)
 
   const shifted = forceShift || era.id !== currentEraId
@@ -87,13 +96,8 @@ function applyEra(forceShift = false) {
     flashEl.classList.remove('is-on')
     void flashEl.offsetWidth
     flashEl.classList.add('is-on')
-    if (era.id === 'singularity') {
-      document.body.classList.remove('is-on')
-      void document.body.offsetWidth
-      document.body.classList.add('is-on')
-      window.setTimeout(() => document.body.classList.remove('is-on'), 1400)
-    }
   }
+  atmosphere.setAge(era, shifted && currentEraId !== '')
   const shouldAnimateLine = shifted && currentEraId !== ''
   currentEraId = era.id
   hud.setEraLine(`${era.name} · ${era.whisper}`, shouldAnimateLine)
@@ -218,7 +222,8 @@ async function launchUp() {
 
   persistBest()
   inputLocked = true
-  hud.setScore(state.score, best, result.scoreGain > 0)
+  // Update score quietly on launch — bump only when merges actually add points later
+  hud.setScore(state.score, best, false)
   hud.setRewindEnabled(rewindAvailable, previous !== null)
   applyEra()
   playLaunch()
@@ -226,15 +231,33 @@ async function launchUp() {
 
   await boardView.playMove(result.motions, state.tiles, result.scoreGain)
   boardView.finishMove(state.tiles, state.activeId)
-  await runAutoMergeCascade()
+
+  // Neighbors should merge into tiles that just rose / merged on the way up
+  const roseIds = new Set<number>()
+  for (const m of result.motions) {
+    if (m.spawn) continue
+    if (m.merged) roseIds.add(m.id)
+    else if (!m.absorbed && m.from !== m.to) roseIds.add(m.id)
+  }
+  await runAutoMergeCascade(roseIds)
   inputLocked = false
   refreshOverlays()
 }
 
-/** Adjacent same values on the board auto-merge (active bottom tile excluded). */
-async function runAutoMergeCascade() {
+/** Merge adjacent equals into recently risen tiles, then pack columns up. */
+async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
+  const prefer = new Set(preferKeepIds)
+
   for (let guard = 0; guard < 48; guard++) {
-    const events = findAdjacentAutoMerges(state.tiles, state.activeId)
+    // Rise into holes first so newly adjacent equals can merge next
+    const packed = compactTilesUp(state.tiles, state.activeId)
+    if (packed.moved) {
+      for (const s of packed.shifts) prefer.add(s.id)
+      state.tiles = packed.tiles
+      await boardView.playCompacts(packed.shifts, state.tiles, state.activeId)
+    }
+
+    const events = findAdjacentAutoMerges(state.tiles, state.activeId, prefer)
     if (!events.length) break
 
     const gain = events.reduce((sum, e) => sum + e.newValue, 0)
@@ -242,10 +265,19 @@ async function runAutoMergeCascade() {
     state.score += gain
     if (!state.won && hasWon(board())) state.won = true
 
+    for (const e of events) prefer.add(e.keepId)
+
     persistBest()
     hud.setScore(state.score, best, true)
     applyEra()
     await boardView.playAutoMerges(events, state.tiles, state.activeId)
+  }
+
+  // Final pack after last merge round
+  const finalPack = compactTilesUp(state.tiles, state.activeId)
+  if (finalPack.moved) {
+    state.tiles = finalPack.tiles
+    await boardView.playCompacts(finalPack.shifts, state.tiles, state.activeId)
   }
 
   if (!(state.won && !state.continued)) {
@@ -363,17 +395,6 @@ function bindInput() {
     tracking = false
   })
 
-  window.addEventListener(
-    'pointermove',
-    (e) => {
-      if (!gameMounted) return
-      const rect = boardHost.getBoundingClientRect()
-      if (!rect.width || !rect.height) return
-      boardView.setLight((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height)
-    },
-    { passive: true },
-  )
-
   window.addEventListener('resize', () => {
     if (gameMounted) boardView.renderSync(state.tiles, state.activeId)
   })
@@ -404,7 +425,13 @@ function showGame() {
   void newGame()
 }
 
-function boot() {
+async function boot() {
+  try {
+    await ensureMaterialsReady()
+  } catch (err) {
+    console.error(err)
+  }
+  bootEl.remove()
   applyEra(true)
   const seen = localStorage.getItem(INTRO_KEY) === '1'
   if (seen) {
@@ -415,4 +442,4 @@ function boot() {
   bindInput()
 }
 
-boot()
+void boot()
