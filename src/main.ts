@@ -242,8 +242,8 @@ async function launchUp() {
     if (m.from !== m.to) roseIds.add(m.id)
   }
 
-  // Settle beat: bump into the tile above, pause, then fuse
-  await new Promise<void>((r) => window.setTimeout(r, 300))
+  // Brief settle: touch neighbor, then fuse (keep snappy on mobile)
+  await new Promise<void>((r) => window.setTimeout(r, 90))
   await runAutoMergeCascade(roseIds)
   inputLocked = false
   refreshOverlays()
@@ -260,8 +260,8 @@ async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
       for (const s of packed.shifts) prefer.add(s.id)
       state.tiles = packed.tiles
       await boardView.playCompacts(packed.shifts, state.tiles, state.activeId)
-      // Short stop after packing into a neighbor before the fuse
-      await new Promise<void>((r) => window.setTimeout(r, 140))
+      // Tiny beat after pack-into-neighbor before fuse
+      await new Promise<void>((r) => window.setTimeout(r, 40))
     }
 
     const events = findAdjacentAutoMerges(state.tiles, state.activeId, prefer)
