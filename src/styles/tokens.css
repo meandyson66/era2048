@@ -2,7 +2,7 @@
   --font-display: 'Syne', sans-serif;
   --font-era: 'Fraunces', serif;
   --font-body: 'DM Sans', sans-serif;
-  --font-tile: 'Outfit', 'Syne', sans-serif;
+  --font-tile: 'Fredoka', 'Outfit', sans-serif;
 
   /* Dark base */
   --bg-deep: #0b0614;
@@ -23,7 +23,7 @@
   --panel-border: rgba(255, 255, 255, 0.12);
 
   --radius-board: 14px;
-  --tile-gap: 4px;
+  --tile-gap: 3px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
   --transition-era: 900ms var(--ease-out);
