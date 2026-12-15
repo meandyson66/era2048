@@ -235,29 +235,33 @@ async function launchUp() {
   await boardView.playMove(result.motions, state.tiles, result.scoreGain)
   boardView.finishMove(state.tiles, state.activeId)
 
-  // Neighbors should merge into tiles that just rose / merged on the way up
+  // Rising / relocated tiles attract equal neighbors on all four sides
   const roseIds = new Set<number>()
   for (const m of result.motions) {
-    if (m.spawn) continue
-    if (m.merged) roseIds.add(m.id)
-    else if (!m.absorbed && m.from !== m.to) roseIds.add(m.id)
+    if (m.spawn || m.absorbed) continue
+    if (m.from !== m.to) roseIds.add(m.id)
   }
+
+  // Settle beat: bump into the tile above, pause, then fuse
+  await new Promise<void>((r) => window.setTimeout(r, 300))
   await runAutoMergeCascade(roseIds)
   inputLocked = false
   refreshOverlays()
 }
 
-/** Merge adjacent equals into recently risen tiles, then pack columns up. */
+/** Fuse every equal neighbor around settled tiles, then pack columns up. */
 async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
   const prefer = new Set(preferKeepIds)
 
   for (let guard = 0; guard < 48; guard++) {
-    // Rise into holes first so newly adjacent equals can merge next
+    // Pack first so vertical equals actually touch before fusing
     const packed = compactTilesUp(state.tiles, state.activeId)
     if (packed.moved) {
       for (const s of packed.shifts) prefer.add(s.id)
       state.tiles = packed.tiles
       await boardView.playCompacts(packed.shifts, state.tiles, state.activeId)
+      // Short stop after packing into a neighbor before the fuse
+      await new Promise<void>((r) => window.setTimeout(r, 140))
     }
 
     const events = findAdjacentAutoMerges(state.tiles, state.activeId, prefer)

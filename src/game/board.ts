@@ -89,7 +89,13 @@ interface LineSlide {
   mergedAt: number[]
 }
 
-function slideLineTiles(tiles: Tile[], dir: Direction, line: number): LineSlide {
+function slideLineTiles(
+  tiles: Tile[],
+  dir: Direction,
+  line: number,
+  options: { merge?: boolean } = {},
+): LineSlide {
+  const allowMerge = options.merge !== false
   const cells = lineIndices(dir, line)
   const present = cells
     .map((idx, col) => {
@@ -111,7 +117,7 @@ function slideLineTiles(tiles: Tile[], dir: Direction, line: number): LineSlide 
     const b = present[i + 1]
     const toIndex = cells[writeCol]
 
-    if (b && a.tile.value === b.tile.value) {
+    if (allowMerge && b && a.tile.value === b.tile.value) {
       const mergedValue = a.tile.value * 2
       const survivor = createTile(mergedValue, toIndex)
       resultTiles.push(survivor)
@@ -268,10 +274,12 @@ export function moveTiles(
   const mergedAt: number[] = []
   let scoreGain = 0
   let changed = false
+  // Up: pack only — equal tiles stop adjacent, then fuse after a settle pause
+  const allowMerge = dir !== 'up'
 
   const lineCount = dir === 'left' || dir === 'right' ? ROWS : COLS
   for (let line = 0; line < lineCount; line++) {
-    const result = slideLineTiles(tiles, dir, line)
+    const result = slideLineTiles(tiles, dir, line, { merge: allowMerge })
     scoreGain += result.gain
     changed = changed || result.changed
     mergedAt.push(...result.mergedAt)
@@ -279,7 +287,11 @@ export function moveTiles(
     kept.push(...result.tiles)
   }
 
-  if (!changed) {
+  const packedTiles = changed ? kept : tiles
+  const pendingFuse =
+    dir === 'up' && findAdjacentAutoMerges(packedTiles, null).length > 0
+
+  if (!changed && !pendingFuse) {
     const board = boardFromTiles(tiles)
     return {
       tiles,
@@ -295,7 +307,7 @@ export function moveTiles(
     }
   }
 
-  let nextTiles = kept
+  let nextTiles = [...packedTiles]
   let board = boardFromTiles(nextTiles)
   const spawned = spawnValue(board)
   let spawnedIndex: number | null = null
@@ -348,12 +360,10 @@ export function cloneSnapshot(s: GameSnapshot): GameSnapshot {
 }
 
 /**
- * Find adjacent equal runs and merge them.
- * - Vertical: keep the upper tile
- * - Horizontal: prefer tiles that just went up / rose (preferKeepIds),
- *   so neighbors slide into the newly arrived tile's cell
- * - Triple collapses to value × 2 (not × 4) so big stacks cannot skip a doubling
- * - Pair → value × 2
+ * Find adjacent equal runs and merge them (up/down/left/right).
+ * - Vertical: keep the upper tile (lower settles into it after the pause)
+ * - Horizontal: prefer tiles that just rose (preferKeepIds) so side equals fuse in
+ * - Triple collapses to value × 2; pair → value × 2
  * Skips the active bottom tile.
  */
 export function findAdjacentAutoMerges(
