@@ -69,6 +69,8 @@ let best = Number(localStorage.getItem(BEST_KEY) || 0)
 let previous: GameSnapshot | null = null
 let rewindAvailable = true
 let inputLocked = false
+/** True only during the upward board slide (not during fuses). */
+let launchLocked = false
 /** True while background fuse cascade runs — blocks another launch, not left/right. */
 let mergeBusy = false
 let currentEraId = ''
@@ -188,7 +190,7 @@ function rewind() {
 
 /** Left/right: only the new bottom tile (allowed during background merges). */
 async function shiftActive(dir: 'left' | 'right') {
-  if (inputLocked || !gameMounted) return
+  if (launchLocked || inputLocked || !gameMounted) return
   if (state.over || (state.won && !state.continued)) return
   if (state.activeId == null) return
 
@@ -202,9 +204,9 @@ async function shiftActive(dir: 'left' | 'right') {
   boardView.setActive(state.activeId, active?.index ?? null, active?.value ?? 2, state.tiles)
 }
 
-/** Release / up: slide, then spawn + fuse in parallel; left/right stays free during fuse. */
+/** Release / up: slide, spawn immediately, fuse in background (left/right stays free). */
 async function launchUp() {
-  if (inputLocked || mergeBusy || boardView.isAnimating || !gameMounted) return
+  if (launchLocked || mergeBusy || inputLocked || !gameMounted) return
   if (state.over) return
   if (state.won && !state.continued) return
 
@@ -227,14 +229,18 @@ async function launchUp() {
   }
 
   persistBest()
-  inputLocked = true
+  launchLocked = true
   hud.setScore(state.score, best, false)
   hud.setRewindEnabled(rewindAvailable, previous !== null)
   applyEra()
   playLaunch()
 
-  await boardView.playMove(result.motions, state.tiles, result.scoreGain)
-  boardView.finishMove(state.tiles, null)
+  try {
+    await boardView.playMove(result.motions, state.tiles, result.scoreGain)
+    boardView.finishMove(state.tiles, null)
+  } finally {
+    launchLocked = false
+  }
 
   const roseIds = new Set<number>()
   for (const m of result.motions) {
@@ -244,34 +250,33 @@ async function launchUp() {
 
   await new Promise<void>((r) => window.setTimeout(r, 70))
 
-  // Spawn immediately — do not wait for merges
+  // Spawn immediately — player can slide while fuses run
   const spawned = spawnTile(boardFromTiles(state.tiles))
   if (spawned) {
     const baby = createTile(spawned.value, spawned.index)
     state.tiles = [...state.tiles, baby]
     state.activeId = baby.id
-    boardView.finishMove(state.tiles, state.activeId)
-    void boardView.playSpawn(baby.id, baby.value, baby.index)
+    boardView.playSpawn(baby.id, baby.value, baby.index)
   }
 
-  // Bottom tile is controllable while fuses run above
-  inputLocked = false
   mergeBusy = true
-  try {
-    await runAutoMergeCascade(roseIds)
-    if (!state.won && hasWon(board())) state.won = true
-    const newlyWon = state.won && !prevWon
-    if (newlyWon) playWin()
-    if (newlyWon && !state.continued) {
-      state.over = false
-    } else if (!(state.won && !state.continued)) {
-      state.over = !canMove(board())
+  void (async () => {
+    try {
+      await runAutoMergeCascade(roseIds)
+      if (!state.won && hasWon(board())) state.won = true
+      const newlyWon = state.won && !prevWon
+      if (newlyWon) playWin()
+      if (newlyWon && !state.continued) {
+        state.over = false
+      } else if (!(state.won && !state.continued)) {
+        state.over = !canMove(board())
+      }
+      boardView.finishMove(state.tiles, state.activeId)
+      refreshOverlays()
+    } finally {
+      mergeBusy = false
     }
-    boardView.finishMove(state.tiles, state.activeId)
-    refreshOverlays()
-  } finally {
-    mergeBusy = false
-  }
+  })()
 }
 
 /** Background cascade — preserves live active tile; does not lock left/right. */
@@ -343,14 +348,14 @@ function bindInput() {
   let dragValue = 2
 
   const waitReady = async () => {
-    while (inputLocked || boardView.isAnimating) {
+    while (launchLocked || inputLocked) {
       await new Promise<void>((r) => requestAnimationFrame(() => r()))
     }
   }
 
   const begin = (x: number) => {
-    // Allow drag during background merges; only block while launch slide is locked
-    if (inputLocked || pendingUp) return
+    // Allow drag during background merges; only block during the up-slide
+    if (launchLocked || inputLocked) return
     if (state.activeId == null) return
     const active = state.tiles.find((t) => t.id === state.activeId)
     if (!active) return
@@ -368,7 +373,7 @@ function bindInput() {
   }
 
   const drag = (x: number) => {
-    if (!tracking || inputLocked) return
+    if (!tracking || launchLocked || inputLocked) return
     if (state.activeId == null) return
 
     const pitch = boardView.getColumnPitch()
@@ -412,10 +417,12 @@ function bindInput() {
       }
     }
 
+    // Don't hold pendingUp across the whole fuse cascade — that blocked the next drag
+    if (mergeBusy || launchLocked) return
     pendingUp = true
     await waitReady()
-    await launchUp()
     pendingUp = false
+    void launchUp()
   }
 
   const swipeSurface = gameScreen

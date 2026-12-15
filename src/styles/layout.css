@@ -129,11 +129,12 @@ body {
   place-items: stretch;
   touch-action: none;
   overflow-x: clip;
+  /* Keep top/side safe areas; pin board to the physical bottom (no large footer gap). */
   padding:
-    env(safe-area-inset-top)
-    env(safe-area-inset-right)
-    env(safe-area-inset-bottom)
-    env(safe-area-inset-left);
+    env(safe-area-inset-top, 0px)
+    env(safe-area-inset-right, 0px)
+    0
+    env(safe-area-inset-left, 0px);
 }
 
 .intro {

@@ -81,9 +81,9 @@ export class BoardView {
   }
 
   /**
-   * Square tiles with tight gaps; leftover space is padding (no stretch).
-   * Vertical leftover goes under the grid so packed tiles flush to the top
-   * (centering left a visible gap on tall Android screens).
+   * Fill the board area completely (no top/bottom letterboxing).
+   * Width and height may differ slightly on tall phones so the bottom row
+   * sits on the board edge instead of floating above empty space.
    */
   private cellMetrics() {
     const layer = this.tilesLayer.getBoundingClientRect()
@@ -94,40 +94,40 @@ export class BoardView {
       3
     const w = Math.max(1, layer.width)
     const h = Math.max(1, layer.height)
-    const cellFromW = (w - gap * (COLS - 1)) / COLS
-    const cellFromH = (h - gap * (ROWS - 1)) / ROWS
-    const cell = Math.max(8, Math.min(cellFromW, cellFromH))
-    const usedW = cell * COLS + gap * (COLS - 1)
+    const cellW = Math.max(8, (w - gap * (COLS - 1)) / COLS)
+    const cellH = Math.max(8, (h - gap * (ROWS - 1)) / ROWS)
     return {
-      cell,
+      cell: Math.min(cellW, cellH),
+      cellW,
+      cellH,
       gapX: gap,
       gapY: gap,
-      padX: Math.max(0, w - usedW) / 2,
+      padX: 0,
       padY: 0,
     }
   }
 
   private coords(index: number) {
-    const { cell, gapX, gapY, padX, padY } = this.cellMetrics()
+    const { cellW, cellH, gapX, gapY, padX, padY } = this.cellMetrics()
     const row = Math.floor(index / COLS)
     const col = index % COLS
     return {
-      cell,
-      cellW: cell,
-      cellH: cell,
+      cell: Math.min(cellW, cellH),
+      cellW,
+      cellH,
       gapX,
       gapY,
       padX,
       padY,
-      x: padX + col * (cell + gapX),
-      y: padY + row * (cell + gapY),
+      x: padX + col * (cellW + gapX),
+      y: padY + row * (cellH + gapY),
     }
   }
 
   /** Distance between adjacent column left edges. */
   getColumnPitch(): number {
-    const { cell, gapX } = this.cellMetrics()
-    return cell + gapX
+    const { cellW, gapX } = this.cellMetrics()
+    return cellW + gapX
   }
 
   getIndexX(index: number): number {
@@ -141,9 +141,9 @@ export class BoardView {
   dragActivePixel(id: number, pixelX: number, logicalIndex: number, value: number) {
     const el = this.nodes.get(id)
     if (!el) return
-    const { cell, y } = this.coords(logicalIndex)
-    el.style.width = `${cell}px`
-    el.style.height = `${cell}px`
+    const { cellW, cellH, y } = this.coords(logicalIndex)
+    el.style.width = `${cellW}px`
+    el.style.height = `${cellH}px`
     el.style.transition = 'none'
     el.style.transform = `translate3d(${pixelX}px, ${y}px, 0)`
     el.classList.add('is-active')
@@ -163,9 +163,9 @@ export class BoardView {
   }
 
   private place(el: HTMLElement, index: number, animate: boolean) {
-    const { cell, x, y } = this.coords(index)
-    el.style.width = `${cell}px`
-    el.style.height = `${cell}px`
+    const { cellW, cellH, x, y } = this.coords(index)
+    el.style.width = `${cellW}px`
+    el.style.height = `${cellH}px`
     el.style.opacity = '1'
     el.style.transition = animate ? `transform ${SLIDE_MS}ms ${EASE}` : 'none'
     el.style.transform = `translate3d(${x}px, ${y}px, 0)`
@@ -173,12 +173,12 @@ export class BoardView {
 
   /** Rise into the cell from below the board */
   private async riseFromBottom(el: HTMLElement, index: number) {
-    const { cell, x, y } = this.coords(index)
-    el.style.width = `${cell}px`
-    el.style.height = `${cell}px`
+    const { cellW, cellH, x, y } = this.coords(index)
+    el.style.width = `${cellW}px`
+    el.style.height = `${cellH}px`
     el.style.transition = 'none'
     el.style.opacity = '0'
-    el.style.transform = `translate3d(${x}px, ${y + cell * 1.55}px, 0) scale(0.86)`
+    el.style.transform = `translate3d(${x}px, ${y + cellH * 1.55}px, 0) scale(0.86)`
     void el.offsetWidth
     el.style.transition = `transform ${SPAWN_MS}ms ${SPRING}, opacity ${SPAWN_MS * 0.7}ms ease`
     el.style.opacity = '1'
@@ -209,23 +209,23 @@ export class BoardView {
 
   spawnScoreFloat(index: number, amount: number) {
     if (amount <= 0) return
-    const { cell, x, y } = this.coords(index)
+    const { cellW, cellH, x, y } = this.coords(index)
     const el = document.createElement('div')
     el.className = 'fx-float'
     el.textContent = `+${amount}`
-    el.style.left = `${x + cell / 2}px`
-    el.style.top = `${y + cell * 0.15}px`
+    el.style.left = `${x + cellW / 2}px`
+    el.style.top = `${y + cellH * 0.15}px`
     this.fxLayer.appendChild(el)
     window.setTimeout(() => el.remove(), 800)
   }
 
   private spawnBurst(index: number, value = 2) {
-    const { cell, x, y } = this.coords(index)
+    const { cellW, cellH, x, y } = this.coords(index)
     const el = document.createElement('div')
     el.className = 'fx-burst'
     el.dataset.material = resolveTileMaterial(value).def.kind
-    el.style.left = `${x + cell / 2}px`
-    el.style.top = `${y + cell / 2}px`
+    el.style.left = `${x + cellW / 2}px`
+    el.style.top = `${y + cellH / 2}px`
     this.fxLayer.appendChild(el)
     window.setTimeout(() => el.remove(), 520)
   }
@@ -315,8 +315,8 @@ export class BoardView {
       if (r < row && r > closestRow) closestRow = r
     }
     if (closestRow < 0) return 0
-    const { y, cell } = this.coords(closestRow * COLS + col)
-    return y + cell
+    const { y, cellH } = this.coords(closestRow * COLS + col)
+    return y + cellH
   }
 
   /** Shadow length = gap to the tile above (or to the board top if clear). */
@@ -331,13 +331,13 @@ export class BoardView {
     value: number,
     animate = false,
   ) {
-    const { cell, y } = this.coords(logicalIndex)
+    const { cellW, y } = this.coords(logicalIndex)
     const tipY = this.guideTipY(logicalIndex, this.latestActiveId)
     const height = Math.max(8, y - tipY)
 
     this.guide.classList.remove('hidden')
     this.guide.dataset.v = String(value)
-    this.guide.style.width = `${cell}px`
+    this.guide.style.width = `${cellW}px`
     this.guide.style.height = `${height}px`
     this.guide.style.transition = animate
       ? `transform ${ACTIVE_STEP_MS}ms ${SLIDE_SIDE}, width ${ACTIVE_STEP_MS}ms ${EASE}, height ${ACTIVE_STEP_MS}ms ${EASE}`
@@ -397,19 +397,16 @@ export class BoardView {
   }
 
   async slideTile(id: number, from: number, to: number, tiles?: Tile[]) {
-    this.animating = true
+    // Do not set animating — horizontal nudges must stay free during background fuses
     if (tiles) {
       this.latestTiles = tiles
       this.latestActiveId = id
     }
     const el = this.nodes.get(id)
-    if (!el) {
-      this.animating = false
-      return
-    }
-    const { cell, x, y } = this.coords(from)
-    el.style.width = `${cell}px`
-    el.style.height = `${cell}px`
+    if (!el) return
+    const { cellW, cellH, x, y } = this.coords(from)
+    el.style.width = `${cellW}px`
+    el.style.height = `${cellH}px`
     el.style.transition = 'none'
     el.style.transform = `translate3d(${x}px, ${y}px, 0)`
     void el.offsetWidth
@@ -420,7 +417,6 @@ export class BoardView {
     const value = Number(el.dataset.v || 2)
     this.updateColumnGuide(to, value, true)
     await wait(ACTIVE_STEP_MS)
-    this.animating = false
   }
 
   async playMove(motions: TileMotion[], finalTiles: Tile[], scoreGain = 0): Promise<void> {
@@ -521,15 +517,18 @@ export class BoardView {
     this.renderSync(tiles, activeId)
   }
 
-  /** Rise a newly spawned controllable tile (does not block left/right input). */
-  async playSpawn(id: number, value: number, index: number) {
+  /**
+   * Place the new controllable tile immediately so the player can slide it
+   * while fuses still play above. Optional short rise is cosmetic only.
+   */
+  playSpawn(id: number, value: number, index: number) {
     const el = this.ensureNode(id, value, index)
     this.paintContent(el, value)
-    el.classList.remove('is-merged', 'is-ghost', 'is-fusing')
-    el.classList.add('is-new', 'is-active')
-    await this.riseFromBottom(el, index)
-    el.classList.remove('is-new')
+    el.classList.remove('is-merged', 'is-ghost', 'is-fusing', 'is-new')
+    this.place(el, index, false)
+    el.classList.add('is-active')
     this.setActive(id, index, value)
+    playSpawn()
   }
 
   /** Background fuse FX — must not lock left/right control of the bottom tile. */
