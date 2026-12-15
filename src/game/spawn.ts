@@ -1,14 +1,8 @@
 import { CELL_COUNT, COLS, ROWS } from './config'
 import { createTile, type Tile } from './tiles'
 
-/**
- * Hard mode junk band width (below the peak).
- * max=1024 → ceil=128 → 128,64,32,16 — never 256+/512/1024 feed fuel.
- */
-const SPAWN_WINDOW = 4
-
-/** Among hardest candidates, keep this fraction then roll. */
-const HARD_TOP_FRACTION = 0.05
+/** Among hardest position candidates, keep this fraction then roll. */
+const HARD_TOP_FRACTION = 0.08
 
 export function emptyCells(board: number[]): number[] {
   const cells: number[] = []
@@ -55,6 +49,26 @@ function columnPeak(board: number[], col: number): number {
   return peak
 }
 
+function countValue(board: number[], value: number): number {
+  let n = 0
+  for (const v of board) if (v === value) n += 1
+  return n
+}
+
+/** Lowest positive tile currently on the board. */
+function boardMinValue(board: number[]): number | null {
+  let m = Infinity
+  for (const v of board) {
+    if (v > 0 && v < m) m = v
+  }
+  return Number.isFinite(m) ? m : null
+}
+
+/** Board already has this value → a new one can eventually fuse with it. */
+export function hasFuseOpportunity(board: number[], value: number): boolean {
+  return countValue(board, value) >= 1
+}
+
 /** Nearest occupied cell above `index` in the same column. */
 function tileAbove(board: number[], index: number): number {
   const col = index % COLS
@@ -91,12 +105,9 @@ export function isEasyFuseSpawn(
   for (const d of [-1, 1]) {
     const nc = col + d
     if (nc < 0 || nc >= COLS) continue
-    // Beside landing cell after pack
     if (board[landRow * COLS + nc] === value) return true
-    // Beside current spawn row (before pack, still a free side merge)
     const spawnRow = Math.floor(index / COLS)
     if (board[spawnRow * COLS + nc] === value) return true
-    // Beside the tile we will sit under (sideways absorb into that stack)
     if (landRow > 0 && board[(landRow - 1) * COLS + nc] === value) return true
   }
 
@@ -104,40 +115,65 @@ export function isEasyFuseSpawn(
 }
 
 /**
- * Spawn values that clog without feeding the king stack.
- * - Early (≤8): only 2/4 — peak must be merged, never gifted
- * - Peak ≥32: band from max/8 downward — never max, max/2, or max/4
- *
- * Example max=1024 → 128,64,32,16
+ * Upper bound of the spawn band (never gifts the peak or half-peak).
+ * Mid-game uses max/4 so the pool is not stuck on {2,4}; late uses max/8.
  */
-export function spawnWindow(maxOnBoard: number): number[] {
-  const peak = Math.max(2, maxOnBoard)
-
-  if (peak <= 2) return [2]
-  if (peak <= 4) return [2, 4]
-  // Must merge to create 8+; do not spawn the current peak
-  if (peak <= 8) return [2, 4]
-  // Mid: still conservative — no half-peak gifts
-  if (peak <= 16) return [2, 4]
-
-  const ceil = peak / 8
-  const values: number[] = []
-  for (let s = 0; s < SPAWN_WINDOW; s++) {
-    const v = ceil / 2 ** s
-    if (v >= 2 && Number.isInteger(v)) values.push(v)
-  }
-  return values.length ? values : [2]
+function spawnCeil(peak: number): number {
+  if (peak <= 4) return 2
+  if (peak <= 16) return 4
+  if (peak <= 64) return peak / 4 // 32→8, 64→16
+  return peak / 8 // 128→16 … 512→64 … 1024→128
 }
 
 /**
- * Higher = worse for the player.
- * Goal: unmergeable junk under high stacks; never gift easy fuses.
+ * Lower bound rises with the peak so late game is not flooded with 2/4.
+ * Example peak=512 → floor 16 (band 64,32,16); peak=1024 → floor 32.
  */
-function hardshipScore(
+function spawnFloor(peak: number): number {
+  if (peak <= 32) return 2
+  if (peak <= 128) return 4
+  if (peak <= 256) return 8
+  if (peak <= 512) return 16
+  if (peak <= 1024) return 32
+  if (peak <= 2048) return 64
+  return Math.max(2, peak / 32)
+}
+
+/**
+ * Spawn band: every power of two from spawnFloor … spawnCeil.
+ * Example max=32 → 8,4,2; max=512 → 64,32,16; max=1024 → 128,64,32
+ */
+export function spawnWindow(maxOnBoard: number): number[] {
+  const peak = Math.max(2, maxOnBoard)
+  const ceil = spawnCeil(peak)
+  const floor = Math.min(spawnFloor(peak), ceil)
+  const values: number[] = []
+  for (let v = ceil; v >= floor; v /= 2) {
+    if (Number.isInteger(v) && v >= 2) values.push(v)
+  }
+  return values.length ? values : [floor]
+}
+
+/** Prefer a wider early pool once the board has a few tiles (avoid pure-2 softlock). */
+export function spawnValuesForBoard(board: number[], maxOnBoard: number): number[] {
+  const peak = Math.max(2, boardMax(board), maxOnBoard)
+  let values = spawnWindow(peak)
+  // Softlock break: if peak is still 2 but board already has several 2s, allow 4
+  if (peak <= 2 && (boardFill(board) >= 2 || countValue(board, 2) >= 2)) {
+    values = [2, 4]
+  }
+  return values
+}
+
+/**
+ * Position score only. Higher = more adversarial placement.
+ */
+function positionScore(
   board: number[],
   index: number,
   value: number,
   maxOnBoard: number,
+  rescue: boolean,
 ): number {
   const col = index % COLS
   const empties = emptyCells(board).length
@@ -146,35 +182,36 @@ function hardshipScore(
   const above = tileAbove(board, index)
   const colTop = columnPeak(board, col)
   const tier = Math.log2(Math.max(2, value))
-  const peakTier = Math.log2(Math.max(2, maxOnBoard))
 
   let score = 0
+  const easy = isEasyFuseSpawn(board, index, value)
 
-  // Hard reject path should already filter these; keep as extreme penalty
-  if (isEasyFuseSpawn(board, index, value)) score -= 200
-
-  // Board / column pressure
-  score += height * 6
-  score += fill * 36
-  if (empties <= 10) score += (11 - empties) * 6
-  if (empties <= 5) score += 26
-
-  // Prefer dumping junk under the king / near-king columns
-  if (colTop >= maxOnBoard) score += 22
-  else if (colTop >= maxOnBoard / 2) score += 14
-
-  if (above) {
-    const gap = Math.abs(Math.log2(above) - tier)
-    // Bigger mismatch = worse for the player (can't fuse, clogs the shaft)
-    score += 18 + Math.min(20, gap * 8)
-    // Near-ladder values under a high tile are still somewhat useful later
-    if (above === value * 2 || value === above * 2) score -= 18
-    if (above === value * 4 || value === above * 4) score -= 8
-  } else if (value * 8 < maxOnBoard) {
-    score += 10
+  if (rescue) {
+    if (easy) score += 100
+    else score -= 40
+  } else if (easy) {
+    score -= 200
   }
 
-  // Horizontal mismatch at landing / spawn row
+  score += height * 5
+  score += fill * 28
+  if (empties <= 10) score += (11 - empties) * 5
+  if (empties <= 5) score += 20
+
+  if (!rescue) {
+    if (colTop >= maxOnBoard) score += 16
+    else if (colTop >= maxOnBoard / 2) score += 10
+  }
+
+  if (above) {
+    if (rescue && above === value) score += 50
+    else {
+      const gap = Math.abs(Math.log2(above) - tier)
+      score += 12 + Math.min(16, gap * 6)
+      if (above === value * 2 || value === above * 2) score -= 14
+    }
+  }
+
   const landRow = landRowAfterUp(board, col)
   const spawnRow = Math.floor(index / COLS)
   for (const d of [-1, 1]) {
@@ -182,42 +219,74 @@ function hardshipScore(
     if (nc < 0 || nc >= COLS) continue
     for (const r of [landRow, spawnRow]) {
       const nv = board[r * COLS + nc]
-      if (!nv) {
-        if (fill > 0.4) score += 2
-        continue
-      }
-      if (nv === value) score -= 40
-      else score += 6 + Math.min(10, Math.abs(Math.log2(nv) - tier))
+      if (!nv) continue
+      if (nv === value) score += rescue ? 45 : -36
+      else score += 4 + Math.min(8, Math.abs(Math.log2(nv) - tier))
     }
   }
 
-  // Prefer smaller junk inside the allowed band
-  const bandPos = peakTier - tier
-  if (maxOnBoard >= 32) {
-    score += Math.min(14, bandPos * 3)
-    if (value >= maxOnBoard / 8) score -= 10
-  }
-
-  if (maxOnBoard >= 128 && value >= maxOnBoard / 8) score -= 14
-  if (maxOnBoard >= 512 && value >= maxOnBoard / 16) score -= 8
-
-  score += Math.random() * 1.2
+  score += Math.random() * 2
   return score
 }
 
-export function rollSpawnValue(maxOnBoard: number): number {
-  const values = spawnWindow(maxOnBoard)
-  const weights = values.map((_, i) => 0.35 + i * 1.35)
-  const total = weights.reduce((s, w) => s + w, 0)
-  let r = Math.random() * total
-  for (let i = 0; i < values.length; i++) {
-    r -= weights[i]
-    if (r <= 0) return values[i]
-  }
-  return values[values.length - 1]
+/** Recent spawns — used to stop one value (esp. 2) from dominating. */
+const recentSpawns: number[] = []
+const RECENT_CAP = 10
+
+function rememberSpawn(value: number) {
+  recentSpawns.push(value)
+  while (recentSpawns.length > RECENT_CAP) recentSpawns.shift()
 }
 
-/** Bottom spawn — adversarial junk that avoids easy fuses with the stack above. */
+/**
+ * Fair pick across the band: under-represented values get higher weight;
+ * never repeat the same value 3 times in a row when alternatives exist.
+ */
+function pickBalancedValue(board: number[], values: number[]): number {
+  if (values.length === 1) return values[0]
+
+  let pool = values
+  const last = recentSpawns[recentSpawns.length - 1]
+  const prev = recentSpawns[recentSpawns.length - 2]
+  // Break streaks of 2+ identical spawns
+  if (last != null && last === prev) {
+    const others = values.filter((v) => v !== last)
+    if (others.length) pool = others
+  }
+
+  const weights = pool.map((v) => {
+    const recentHit = recentSpawns.reduce((n, x) => n + (x === v ? 1 : 0), 0)
+    const onBoard = countValue(board, v)
+    // Inverse recent frequency + slight board balance; keep every value alive
+    return 1.15 / (1 + recentHit * 1.6) / (1 + onBoard * 0.12)
+  })
+  const total = weights.reduce((s, w) => s + w, 0)
+  let r = Math.random() * total
+  for (let i = 0; i < pool.length; i++) {
+    r -= weights[i]
+    if (r <= 0) return pool[i]
+  }
+  return pool[pool.length - 1]
+}
+
+/** Occasional rescue so a lone board-min does not stay forever unmergeable. */
+function shouldRescueThisSpawn(board: number[]): boolean {
+  const min = boardMinValue(board)
+  if (min == null) return false
+  // Don't rescue-spam when the board is already flooded with that min
+  const n = countValue(board, min)
+  const fillShare = n / Math.max(1, boardFill(board))
+  if (fillShare >= 0.45) return false
+  if (n === 1) return Math.random() < 0.22
+  if (n % 2 === 1 && n <= 3) return Math.random() < 0.08
+  return false
+}
+
+export function rollSpawnValue(maxOnBoard: number): number {
+  return pickBalancedValue([], spawnWindow(maxOnBoard))
+}
+
+/** Bottom spawn — every band value can appear; placement stays adversarial. */
 export function spawnTile(
   board: number[],
 ): { board: number[]; index: number; value: number } | null {
@@ -226,33 +295,53 @@ export function spawnTile(
 
   const pool = bottomFirstEmpties(empties)
   const max = boardMax(board)
-  const values = spawnWindow(max)
+  const values = spawnValuesForBoard(board, max)
+  if (!values.length) return null
 
-  type Cand = { index: number; value: number; score: number }
-  const all: Cand[] = []
-  for (const index of pool) {
-    for (const value of values) {
-      all.push({
-        index,
-        value,
-        score: hardshipScore(board, index, value, max),
-      })
-    }
+  const peak = Math.max(2, max)
+  const rescueMin = boardMinValue(board)
+  const strandedBelowFloor =
+    rescueMin != null &&
+    rescueMin < spawnFloor(peak) &&
+    countValue(board, rescueMin) >= 1 &&
+    countValue(board, rescueMin) <= 2
+  const wantRescue =
+    shouldRescueThisSpawn(board) &&
+    rescueMin != null &&
+    (values.includes(rescueMin) || strandedBelowFloor) &&
+    // Never rescue into a tiny-streak when other band values exist
+    !(
+      rescueMin === recentSpawns[recentSpawns.length - 1] &&
+      values.some((v) => v !== rescueMin)
+    )
+
+  const value = wantRescue ? rescueMin! : pickBalancedValue(board, values)
+  const rescue = wantRescue && value === rescueMin
+
+  type Cand = { index: number; score: number }
+  const scored: Cand[] = pool.map((index) => ({
+    index,
+    score: positionScore(board, index, value, max, rescue),
+  }))
+
+  let cands = scored
+  if (rescue) {
+    const easy = scored.filter((c) => isEasyFuseSpawn(board, c.index, value))
+    if (easy.length) cands = easy
+  } else {
+    const hard = scored.filter((c) => !isEasyFuseSpawn(board, c.index, value))
+    if (hard.length) cands = hard
   }
-
-  // Prefer spawns that cannot free-fuse after the next up
-  const hard = all.filter((c) => !isEasyFuseSpawn(board, c.index, c.value))
-  const cands = hard.length ? hard : all
-  if (!cands.length) return null
 
   cands.sort((a, b) => b.score - a.score)
   const topN = Math.max(1, Math.ceil(cands.length * HARD_TOP_FRACTION))
   const pickFrom = boardFill(board) / CELL_COUNT > 0.45 ? Math.min(2, topN) : topN
   const pick = cands[Math.floor(Math.random() * pickFrom)]
 
+  rememberSpawn(value)
   const next = board.slice()
-  next[pick.index] = pick.value
-  return { board: next, index: pick.index, value: pick.value }
+  next[pick.index] = value
+  return { board: next, index: pick.index, value }
 }
 
 /** Always start from 2 — no free 4 opener. */
