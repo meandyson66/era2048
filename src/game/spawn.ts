@@ -3,12 +3,12 @@ import { createTile, type Tile } from './tiles'
 
 /**
  * Hard mode junk band width (below the peak).
- * max=1024 → ceil=256 → 256,128,64,32 — never 512/1024 feed fuel.
+ * max=1024 → ceil=128 → 128,64,32,16 — never 256+/512/1024 feed fuel.
  */
 const SPAWN_WINDOW = 4
 
 /** Among hardest candidates, keep this fraction then roll. */
-const HARD_TOP_FRACTION = 0.1
+const HARD_TOP_FRACTION = 0.05
 
 export function emptyCells(board: number[]): number[] {
   const cells: number[] = []
@@ -67,11 +67,48 @@ function tileAbove(board: number[], index: number): number {
 }
 
 /**
+ * After the next up-pack, a bottom spawn settles at this row
+ * (column stacks from the top with no gaps).
+ */
+function landRowAfterUp(board: number[], col: number): number {
+  return Math.min(ROWS - 1, columnHeight(board, col))
+}
+
+/**
+ * True if this spawn would fuse for free on the next up
+ * (same number above, or same number beside the landing cell).
+ */
+export function isEasyFuseSpawn(
+  board: number[],
+  index: number,
+  value: number,
+): boolean {
+  const col = index % COLS
+  const above = tileAbove(board, index)
+  if (above === value) return true
+
+  const landRow = landRowAfterUp(board, col)
+  for (const d of [-1, 1]) {
+    const nc = col + d
+    if (nc < 0 || nc >= COLS) continue
+    // Beside landing cell after pack
+    if (board[landRow * COLS + nc] === value) return true
+    // Beside current spawn row (before pack, still a free side merge)
+    const spawnRow = Math.floor(index / COLS)
+    if (board[spawnRow * COLS + nc] === value) return true
+    // Beside the tile we will sit under (sideways absorb into that stack)
+    if (landRow > 0 && board[(landRow - 1) * COLS + nc] === value) return true
+  }
+
+  return false
+}
+
+/**
  * Spawn values that clog without feeding the king stack.
  * - Early (≤8): only 2/4 — peak must be merged, never gifted
- * - Later: band from max/4 downward — never max or max/2
+ * - Peak ≥32: band from max/8 downward — never max, max/2, or max/4
  *
- * Example max=1024 → 256,128,64,32
+ * Example max=1024 → 128,64,32,16
  */
 export function spawnWindow(maxOnBoard: number): number[] {
   const peak = Math.max(2, maxOnBoard)
@@ -80,8 +117,10 @@ export function spawnWindow(maxOnBoard: number): number[] {
   if (peak <= 4) return [2, 4]
   // Must merge to create 8+; do not spawn the current peak
   if (peak <= 8) return [2, 4]
+  // Mid: still conservative — no half-peak gifts
+  if (peak <= 16) return [2, 4]
 
-  const ceil = peak / 4
+  const ceil = peak / 8
   const values: number[] = []
   for (let s = 0; s < SPAWN_WINDOW; s++) {
     const v = ceil / 2 ** s
@@ -92,7 +131,7 @@ export function spawnWindow(maxOnBoard: number): number[] {
 
 /**
  * Higher = worse for the player.
- * Goal: jam high columns with unmergeable junk; never hand free doubles into the peak.
+ * Goal: unmergeable junk under high stacks; never gift easy fuses.
  */
 function hardshipScore(
   board: number[],
@@ -111,66 +150,64 @@ function hardshipScore(
 
   let score = 0
 
+  // Hard reject path should already filter these; keep as extreme penalty
+  if (isEasyFuseSpawn(board, index, value)) score -= 200
+
   // Board / column pressure
-  score += height * 5
-  score += fill * 32
-  if (empties <= 10) score += (11 - empties) * 5
-  if (empties <= 5) score += 22
+  score += height * 6
+  score += fill * 36
+  if (empties <= 10) score += (11 - empties) * 6
+  if (empties <= 5) score += 26
 
   // Prefer dumping junk under the king / near-king columns
-  if (colTop >= maxOnBoard) score += 16
-  else if (colTop >= maxOnBoard / 2) score += 10
+  if (colTop >= maxOnBoard) score += 22
+  else if (colTop >= maxOnBoard / 2) score += 14
 
-  // Strongly forbid helpful merges into high tiles
   if (above) {
-    if (above === value) {
-      score -= above >= maxOnBoard / 2 ? 80 : 36
-    } else if (above === value * 2 || value === above * 2) {
-      // Near-ladder tease under a high stack is still too helpful
-      score -= above >= maxOnBoard / 4 ? 24 : 8
-    } else {
-      score += 20 + Math.min(14, Math.abs(Math.log2(above) - tier))
-    }
-  } else if (value * 4 < maxOnBoard) {
-    // Empty shaft + small junk = slow grind
-    score += 8
+    const gap = Math.abs(Math.log2(above) - tier)
+    // Bigger mismatch = worse for the player (can't fuse, clogs the shaft)
+    score += 18 + Math.min(20, gap * 8)
+    // Near-ladder values under a high tile are still somewhat useful later
+    if (above === value * 2 || value === above * 2) score -= 18
+    if (above === value * 4 || value === above * 4) score -= 8
+  } else if (value * 8 < maxOnBoard) {
+    score += 10
   }
 
-  // Horizontal: avoid completing easy pairs next to equals
-  const row = Math.floor(index / COLS)
+  // Horizontal mismatch at landing / spawn row
+  const landRow = landRowAfterUp(board, col)
+  const spawnRow = Math.floor(index / COLS)
   for (const d of [-1, 1]) {
     const nc = col + d
     if (nc < 0 || nc >= COLS) continue
-    const nv = board[row * COLS + nc]
-    if (!nv) {
-      // Slightly prefer isolating junk away from empty merge lanes when crowded
-      if (fill > 0.4) score += 2
-      continue
+    for (const r of [landRow, spawnRow]) {
+      const nv = board[r * COLS + nc]
+      if (!nv) {
+        if (fill > 0.4) score += 2
+        continue
+      }
+      if (nv === value) score -= 40
+      else score += 6 + Math.min(10, Math.abs(Math.log2(nv) - tier))
     }
-    if (nv === value) score -= nv >= maxOnBoard / 4 ? 28 : 12
-    else score += 6
   }
 
-  // Prefer mid/low junk over the top of the allowed band when peak is high
-  // (top of band is max/4 — still somewhat useful; bias smaller)
+  // Prefer smaller junk inside the allowed band
   const bandPos = peakTier - tier
   if (maxOnBoard >= 32) {
-    score += Math.min(10, bandPos * 2.5)
-    if (value >= maxOnBoard / 4) score -= 6
+    score += Math.min(14, bandPos * 3)
+    if (value >= maxOnBoard / 8) score -= 10
   }
 
-  // Late game: punish anything that could ladder toward the peak in ≤2 merges
-  if (maxOnBoard >= 128 && value >= maxOnBoard / 4) score -= 10
-  if (maxOnBoard >= 512 && value >= maxOnBoard / 8) score -= 4
+  if (maxOnBoard >= 128 && value >= maxOnBoard / 8) score -= 14
+  if (maxOnBoard >= 512 && value >= maxOnBoard / 16) score -= 8
 
-  score += Math.random() * 1.5
+  score += Math.random() * 1.2
   return score
 }
 
 export function rollSpawnValue(maxOnBoard: number): number {
   const values = spawnWindow(maxOnBoard)
-  // Bias toward smaller junk inside the band
-  const weights = values.map((_, i) => 0.55 + i * 0.9)
+  const weights = values.map((_, i) => 0.35 + i * 1.35)
   const total = weights.reduce((s, w) => s + w, 0)
   let r = Math.random() * total
   for (let i = 0; i < values.length; i++) {
@@ -180,7 +217,7 @@ export function rollSpawnValue(maxOnBoard: number): number {
   return values[values.length - 1]
 }
 
-/** Bottom spawn — adversarial junk, never gifts the current peak. */
+/** Bottom spawn — adversarial junk that avoids easy fuses with the stack above. */
 export function spawnTile(
   board: number[],
 ): { board: number[]; index: number; value: number } | null {
@@ -192,16 +229,21 @@ export function spawnTile(
   const values = spawnWindow(max)
 
   type Cand = { index: number; value: number; score: number }
-  const cands: Cand[] = []
+  const all: Cand[] = []
   for (const index of pool) {
     for (const value of values) {
-      cands.push({
+      all.push({
         index,
         value,
         score: hardshipScore(board, index, value, max),
       })
     }
   }
+
+  // Prefer spawns that cannot free-fuse after the next up
+  const hard = all.filter((c) => !isEasyFuseSpawn(board, c.index, c.value))
+  const cands = hard.length ? hard : all
+  if (!cands.length) return null
 
   cands.sort((a, b) => b.score - a.score)
   const topN = Math.max(1, Math.ceil(cands.length * HARD_TOP_FRACTION))

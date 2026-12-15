@@ -429,7 +429,7 @@ html.is-native .board-wrap {
 }
 
 .board-wrap.is-launch {
-  animation: board-launch 420ms var(--ease-out);
+  animation: board-launch 280ms var(--ease-out);
 }
 
 .board-light {

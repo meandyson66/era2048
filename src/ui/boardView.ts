@@ -4,12 +4,12 @@ import { COLS, ROWS } from '../game/config'
 import type { Tile, TileMotion } from '../game/tiles'
 import { resolveTileMaterial } from '../materials'
 
-const SLIDE_MS = 220
+const SLIDE_MS = 140
 /** Keyboard / discrete nudge only — drag uses finger follow */
-const ACTIVE_STEP_MS = 110
-const FUSE_MS = 480
-const MERGE_MS = 560
-const SPAWN_MS = 260
+const ACTIVE_STEP_MS = 80
+const FUSE_MS = 280
+const MERGE_MS = 320
+const SPAWN_MS = 160
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
 const SPRING = 'cubic-bezier(0.34, 1.45, 0.64, 1)'
 /** Horizontal nudge — smooth ease, no spring overshoot */
@@ -204,7 +204,7 @@ export class BoardView {
     this.wrap.classList.remove('is-launch')
     void this.wrap.offsetWidth
     this.wrap.classList.add('is-launch')
-    window.setTimeout(() => this.wrap.classList.remove('is-launch'), 420)
+    window.setTimeout(() => this.wrap.classList.remove('is-launch'), 280)
   }
 
   spawnScoreFloat(index: number, amount: number) {
@@ -446,7 +446,6 @@ export class BoardView {
 
     const mergedIds = new Set(merges.map((m) => m.id))
     const spawnIds = new Set(spawns.map((m) => m.id))
-    const spawnTile = spawns[0] ?? null
 
     // Soft fuse: both halves blend together at the landing cell
     for (const m of absorbed) {
@@ -500,12 +499,12 @@ export class BoardView {
       if (focus) this.spawnScoreFloat(focus.index, scoreGain)
     }
 
-    if (spawnTile) {
-      const el = this.ensureNode(spawnTile.id, spawnTile.value, spawnTile.to)
-      this.paintContent(el, spawnTile.value)
+    for (const spawn of spawns) {
+      const el = this.ensureNode(spawn.id, spawn.value, spawn.to)
+      this.paintContent(el, spawn.value)
       el.classList.remove('is-merged', 'is-ghost', 'is-fusing')
       el.classList.add('is-new')
-      await this.riseFromBottom(el, spawnTile.to)
+      await this.riseFromBottom(el, spawn.to)
       el.classList.remove('is-new')
     }
 

@@ -18,7 +18,7 @@ import {
   moveTiles,
   type GameSnapshot,
 } from './game/board'
-import { COLS, ROWS } from './game/config'
+import { COLS, ROWS, WIN_VALUE } from './game/config'
 import { boardFromTiles, createTile, resetTileIds } from './game/tiles'
 import { eraForValue, maxTile } from './game/eras'
 import { spawnInitialTiles, spawnTile } from './game/spawn'
@@ -35,18 +35,56 @@ import { ParticleField } from './ui/particles'
 const BEST_KEY = 'era2048-best-8x12'
 const INTRO_KEY = 'era2048-intro-seen'
 
+const splashSrc = `${import.meta.env.BASE_URL}splash/era2048-splash.png`
+
 const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = `
   <div class="atmosphere material-atmosphere" aria-hidden="true"></div>
   <canvas id="particles" aria-hidden="true"></canvas>
   <div class="era-flash" aria-hidden="true"></div>
-  <div class="materials-boot" id="materials-boot"><span>锻造材质中…</span></div>
+  <div class="materials-boot" id="materials-boot">
+    <div class="materials-boot-brand">
+      <img class="materials-boot-logo" src="${splashSrc}" alt="Era2048" width="512" height="512" decoding="async" />
+      <div
+        class="materials-boot-load"
+        role="progressbar"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="0"
+        aria-label="材质加载进度"
+      >
+        <div class="materials-boot-track">
+          <div class="materials-boot-fill" id="materials-boot-fill"></div>
+        </div>
+        <div class="materials-boot-meta">
+          <span id="materials-boot-label">锻造材质中…</span>
+          <span id="materials-boot-pct">0%</span>
+        </div>
+      </div>
+    </div>
+  </div>
   <div id="stage"></div>
 `
 
 const stage = app.querySelector<HTMLDivElement>('#stage')!
 const flashEl = app.querySelector<HTMLDivElement>('.era-flash')!
 const bootEl = app.querySelector<HTMLDivElement>('#materials-boot')!
+const bootFill = app.querySelector<HTMLDivElement>('#materials-boot-fill')!
+const bootPct = app.querySelector<HTMLSpanElement>('#materials-boot-pct')!
+const bootLabel = app.querySelector<HTMLSpanElement>('#materials-boot-label')!
+const bootLoad = app.querySelector<HTMLDivElement>('.materials-boot-load')!
+
+function setBootProgress(ratio: number, loaded?: number, total?: number) {
+  const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)))
+  bootFill.style.width = `${pct}%`
+  bootPct.textContent = `${pct}%`
+  bootLoad.setAttribute('aria-valuenow', String(pct))
+  if (total && total > 0 && loaded != null) {
+    bootLabel.textContent = pct >= 100 ? '准备就绪' : `锻造材质中… ${loaded}/${total}`
+  } else {
+    bootLabel.textContent = pct >= 100 ? '准备就绪' : '锻造材质中…'
+  }
+}
 const atmosphere = new MaterialAtmosphere(app.querySelector('.atmosphere')!)
 const particles = new ParticleField(app.querySelector('#particles')!)
 particles.start()
@@ -139,7 +177,7 @@ function refreshOverlays() {
   if (state.won && !state.continued) {
     boardView.showOverlay({
       title: '抵达奇点',
-      body: '4096 已折叠完成。要继续深潜吗？',
+      body: `${WIN_VALUE} 已折叠完成。要继续深潜吗？`,
       actions: [
         { id: 'continue', label: '继续', primary: true },
         { id: 'restart', label: '新局' },
@@ -248,7 +286,7 @@ async function launchUp() {
     if (m.from !== m.to) roseIds.add(m.id)
   }
 
-  await new Promise<void>((r) => window.setTimeout(r, 70))
+  await new Promise<void>((r) => window.setTimeout(r, 36))
 
   // Spawn immediately — player can slide while fuses run
   const spawned = spawnTile(boardFromTiles(state.tiles))
@@ -538,10 +576,15 @@ function bindViewportFit() {
 async function boot() {
   markNativeShell()
   bindViewportFit()
+  setBootProgress(0)
   try {
-    await ensureMaterialsReady()
+    await ensureMaterialsReady(({ ratio, loaded, total }) => {
+      setBootProgress(ratio, loaded, total)
+    })
+    setBootProgress(1)
   } catch (err) {
     console.error(err)
+    bootLabel.textContent = '加载出错，正在进入…'
   }
   bootEl.remove()
   applyEra(true)

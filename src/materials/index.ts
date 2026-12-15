@@ -19,4 +19,5 @@ export {
   setExternalBackgroundTexture,
   setExternalTileTexture,
 } from './registry'
+export type { MaterialsProgress } from './registry'
 export { MaterialAtmosphere } from './atmosphere'

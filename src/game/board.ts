@@ -368,10 +368,11 @@ export function cloneSnapshot(s: GameSnapshot): GameSnapshot {
 }
 
 /**
- * Find adjacent equal runs and merge them (up/down/left/right).
- * - Vertical: keep the upper tile (lower settles into it after the pause)
- * - Horizontal: prefer tiles that just rose (preferKeepIds) so side equals fuse in
- * - Triple collapses to value × 2; pair → value × 2
+ * Find adjacent equal tiles and merge them.
+ * - Rising tiles (preferKeepIds) absorb every orthogonal same-value neighbor
+ *   into their own cell (e.g. left+middle+right with middle rose → fuse at middle → 8)
+ * - Remaining line pairs/triples: vertical keeps top; horizontal prefers rose
+ * - Result doubles once per absorbed tile (2+2→4, three 2s→8)
  * Skips the active bottom tile.
  */
 export function findAdjacentAutoMerges(
@@ -391,7 +392,13 @@ export function findAdjacentAutoMerges(
     return true
   }
 
-  const commit = (keep: Tile, removes: Tile[], newValue: number) => {
+  /** Pair → ×2; each extra same tile doubles again (3×2 → 8). */
+  const fusedValue = (keep: Tile, removes: Tile[]) =>
+    keep.value * 2 ** removes.length
+
+  const commit = (keep: Tile, removes: Tile[]) => {
+    if (!removes.length) return
+    const newValue = fusedValue(keep, removes)
     events.push({
       keepId: keep.id,
       removeIds: removes.map((r) => r.id),
@@ -405,12 +412,25 @@ export function findAdjacentAutoMerges(
     for (const r of removes) used.add(r.id)
   }
 
-  /** Horizontal: prefer the tile that just went up; else oldest on board */
+  const neighbors4 = (tile: Tile): Tile[] => {
+    const row = Math.floor(tile.index / COLS)
+    const col = tile.index % COLS
+    const out: Tile[] = []
+    const tryAdd = (index: number) => {
+      const n = at.get(index)
+      if (usable(n) && n.value === tile.value) out.push(n)
+    }
+    if (row > 0) tryAdd(tile.index - COLS)
+    if (row + 1 < ROWS) tryAdd(tile.index + COLS)
+    if (col > 0) tryAdd(tile.index - 1)
+    if (col + 1 < COLS) tryAdd(tile.index + 1)
+    return out
+  }
+
+  /** Horizontal: prefer the tile that just went up (fuse stays on its cell). */
   const pickHorizontalKeep = (group: Tile[]): Tile => {
     const preferred = group.filter((t) => preferKeepIds.has(t.id))
     if (preferred.length) {
-      // Among preferred, keep the one that already sits at the "arrival" cell:
-      // higher id ≈ more recent spawn/merge survivor from the up move
       let best = preferred[0]
       for (let i = 1; i < preferred.length; i++) {
         if (preferred[i].id > best.id) best = preferred[i]
@@ -419,9 +439,17 @@ export function findAdjacentAutoMerges(
     }
     let best = group[0]
     for (let i = 1; i < group.length; i++) {
-      if (group[i].id < best.id) best = group[i]
+      if (group[i].index < best.index || group[i].id < best.id) best = group[i]
     }
     return best
+  }
+
+  // Rising tiles first: pull same-number neighbors into their landing cell
+  const rose = sorted.filter((t) => preferKeepIds.has(t.id))
+  for (const keep of rose) {
+    if (!usable(keep)) continue
+    const around = neighbors4(keep)
+    if (around.length) commit(keep, around)
   }
 
   for (const t of sorted) {
@@ -440,8 +468,7 @@ export function findAdjacentAutoMerges(
         mid.value === t.value &&
         low.value === t.value
       ) {
-        // Vertical: keep topmost; triple only yields one doubling
-        commit(t, [mid, low], t.value * 2)
+        commit(t, [mid, low])
         continue
       }
     }
@@ -460,7 +487,7 @@ export function findAdjacentAutoMerges(
         const group = [t, mid, far]
         const keep = pickHorizontalKeep(group)
         const removes = group.filter((x) => x.id !== keep.id)
-        commit(keep, removes, t.value * 2)
+        commit(keep, removes)
         continue
       }
     }
@@ -468,7 +495,7 @@ export function findAdjacentAutoMerges(
     // Pairs
     const below = row + 1 < ROWS ? at.get(t.index + COLS) : undefined
     if (usable(below) && below.value === t.value) {
-      commit(t, [below], t.value * 2)
+      commit(t, [below])
       continue
     }
 
@@ -480,7 +507,7 @@ export function findAdjacentAutoMerges(
     ) {
       const keep = pickHorizontalKeep([t, right])
       const gone = keep.id === t.id ? right : t
-      commit(keep, [gone], t.value * 2)
+      commit(keep, [gone])
     }
   }
 

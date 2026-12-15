@@ -191,15 +191,89 @@
   z-index: 40;
   display: grid;
   place-items: center;
-  background: #0a0a10;
-  color: #f4eefc;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
+    max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  background:
+    radial-gradient(120% 80% at 50% 42%, rgba(72, 48, 28, 0.35), transparent 62%),
+    #16120e;
+  color: #e8d8c3;
   font-family: var(--font-body, sans-serif);
   letter-spacing: 0.04em;
 }
 
-.materials-boot span {
-  opacity: 0.8;
+.materials-boot-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.85rem, 2.8vmin, 1.35rem);
+  width: min(56vmin, 17.5rem);
+}
+
+.materials-boot-logo {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+  border-radius: 22%;
+  animation: boot-logo-in 520ms var(--ease-out, ease) both;
+}
+
+.materials-boot-load {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.materials-boot-track {
+  width: 100%;
+  height: 0.28rem;
+  border-radius: 999px;
+  background: rgba(232, 216, 195, 0.14);
+  overflow: hidden;
+}
+
+.materials-boot-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #c4a882 0%, #e8d8c3 55%, #f3eadc 100%);
+  box-shadow: 0 0 10px rgba(232, 216, 195, 0.28);
+  transition: width 180ms var(--ease-out, ease);
+  will-change: width;
+}
+
+.materials-boot-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  font-size: clamp(0.75rem, 2.4vmin, 0.9rem);
+}
+
+.materials-boot-meta #materials-boot-label {
+  opacity: 0.78;
   animation: boot-pulse 1.2s ease-in-out infinite;
+}
+
+.materials-boot-meta #materials-boot-pct {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  opacity: 0.92;
+  flex-shrink: 0;
+}
+
+@keyframes boot-logo-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes boot-pulse {

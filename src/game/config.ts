@@ -5,4 +5,4 @@ export const ROWS = 12
 export const SIZE = COLS
 export const CELL_COUNT = COLS * ROWS
 /** Clear target — raised so peak spawns / cascades cannot rush a quick clear. */
-export const WIN_VALUE = 4096
+export const WIN_VALUE = 8192
