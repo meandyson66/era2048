@@ -187,6 +187,61 @@ export function hasWon(board: number[]): boolean {
 }
 
 /** Move the active tile exactly one cell left/right on the bottom row. */
+function bottomOccupiedCols(tiles: Tile[], activeId: number): Set<number> {
+  const bottom = ROWS - 1
+  const occupied = new Set<number>()
+  for (const t of tiles) {
+    if (t.id === activeId) continue
+    if (Math.floor(t.index / COLS) !== bottom) continue
+    occupied.add(t.index % COLS)
+  }
+  return occupied
+}
+
+/** Contiguous free columns the active bottom tile can slide across. */
+export function activeFreeColRange(
+  tiles: Tile[],
+  activeId: number,
+): { origin: number; min: number; max: number } | null {
+  const active = tiles.find((t) => t.id === activeId)
+  if (!active) return null
+  const origin = active.index % COLS
+  const occupied = bottomOccupiedCols(tiles, activeId)
+  let min = origin
+  while (min > 0 && !occupied.has(min - 1)) min -= 1
+  let max = origin
+  while (max < COLS - 1 && !occupied.has(max + 1)) max += 1
+  return { origin, min, max }
+}
+
+export function moveActiveToCol(
+  tiles: Tile[],
+  activeId: number,
+  targetCol: number,
+): ActiveShiftResult {
+  const active = tiles.find((t) => t.id === activeId)
+  if (!active) {
+    return { tiles, from: 0, to: 0, moved: false }
+  }
+
+  const range = activeFreeColRange(tiles, activeId)
+  if (!range) {
+    return { tiles, from: active.index, to: active.index, moved: false }
+  }
+
+  const col = Math.max(range.min, Math.min(range.max, Math.round(targetCol)))
+  const bottom = ROWS - 1
+  const to = bottom * COLS + col
+  if (to === active.index) {
+    return { tiles, from: active.index, to, moved: false }
+  }
+
+  const nextTiles = tiles.map((t) =>
+    t.id === activeId ? { ...t, index: to } : t,
+  )
+  return { tiles: nextTiles, from: active.index, to, moved: true }
+}
+
 export function moveActiveHorizontal(
   tiles: Tile[],
   activeId: number,
@@ -196,25 +251,8 @@ export function moveActiveHorizontal(
   if (!active) {
     return { tiles, from: 0, to: 0, moved: false }
   }
-
-  const bottom = ROWS - 1
   const col = active.index % COLS
-  const step = dir === 'left' ? -1 : 1
-  const nextCol = col + step
-  if (nextCol < 0 || nextCol >= COLS) {
-    return { tiles, from: active.index, to: active.index, moved: false }
-  }
-
-  const to = bottom * COLS + nextCol
-  const blocked = tiles.some((t) => t.index === to && t.id !== activeId)
-  if (blocked) {
-    return { tiles, from: active.index, to: active.index, moved: false }
-  }
-
-  const nextTiles = tiles.map((t) =>
-    t.id === activeId ? { ...t, index: to } : t,
-  )
-  return { tiles: nextTiles, from: active.index, to, moved: true }
+  return moveActiveToCol(tiles, activeId, col + (dir === 'left' ? -1 : 1))
 }
 
 export function moveTiles(
@@ -314,7 +352,8 @@ export function cloneSnapshot(s: GameSnapshot): GameSnapshot {
  * - Vertical: keep the upper tile
  * - Horizontal: prefer tiles that just went up / rose (preferKeepIds),
  *   so neighbors slide into the newly arrived tile's cell
- * - 3 in a row/col → value × 4; pair → value × 2
+ * - Triple collapses to value × 2 (not × 4) so big stacks cannot skip a doubling
+ * - Pair → value × 2
  * Skips the active bottom tile.
  */
 export function findAdjacentAutoMerges(
@@ -383,8 +422,8 @@ export function findAdjacentAutoMerges(
         mid.value === t.value &&
         low.value === t.value
       ) {
-        // Vertical: always keep the topmost
-        commit(t, [mid, low], t.value * 4)
+        // Vertical: keep topmost; triple only yields one doubling
+        commit(t, [mid, low], t.value * 2)
         continue
       }
     }
@@ -403,7 +442,7 @@ export function findAdjacentAutoMerges(
         const group = [t, mid, far]
         const keep = pickHorizontalKeep(group)
         const removes = group.filter((x) => x.id !== keep.id)
-        commit(keep, removes, t.value * 4)
+        commit(keep, removes, t.value * 2)
         continue
       }
     }

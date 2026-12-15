@@ -4,4 +4,5 @@ export const ROWS = 12
 /** @deprecated prefer COLS — kept as column count alias for older call sites */
 export const SIZE = COLS
 export const CELL_COUNT = COLS * ROWS
-export const WIN_VALUE = 2048
+/** Clear target — raised so peak spawns / cascades cannot rush a quick clear. */
+export const WIN_VALUE = 4096

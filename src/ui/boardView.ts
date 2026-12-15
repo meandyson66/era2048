@@ -5,14 +5,15 @@ import type { Tile, TileMotion } from '../game/tiles'
 import { resolveTileMaterial } from '../materials'
 
 const SLIDE_MS = 220
-const ACTIVE_STEP_MS = 220
+/** Keyboard / discrete nudge only — drag uses finger follow */
+const ACTIVE_STEP_MS = 110
 const FUSE_MS = 480
 const MERGE_MS = 560
 const SPAWN_MS = 260
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
 const SPRING = 'cubic-bezier(0.34, 1.45, 0.64, 1)'
 /** Horizontal nudge — smooth ease, no spring overshoot */
-const SLIDE_SIDE = 'cubic-bezier(0.25, 0.1, 0.25, 1)'
+const SLIDE_SIDE = 'cubic-bezier(0.22, 0.9, 0.3, 1)'
 
 /** Relative luminance → light ink needs inverted carve shadows. */
 function inkTone(ink: string): 'light' | 'dark' {
@@ -113,9 +114,49 @@ export class BoardView {
       cellH: cell,
       gapX,
       gapY,
+      padX,
+      padY,
       x: padX + col * (cell + gapX),
       y: padY + row * (cell + gapY),
     }
+  }
+
+  /** Distance between adjacent column left edges. */
+  getColumnPitch(): number {
+    const { cell, gapX } = this.cellMetrics()
+    return cell + gapX
+  }
+
+  getIndexX(index: number): number {
+    return this.coords(index).x
+  }
+
+  /**
+   * Finger-follow: place active tile at pixel X on its row.
+   * Guide uses nearest logical column for tip height.
+   */
+  dragActivePixel(id: number, pixelX: number, logicalIndex: number, value: number) {
+    const el = this.nodes.get(id)
+    if (!el) return
+    const { cell, y } = this.coords(logicalIndex)
+    el.style.width = `${cell}px`
+    el.style.height = `${cell}px`
+    el.style.transition = 'none'
+    el.style.transform = `translate3d(${pixelX}px, ${y}px, 0)`
+    el.classList.add('is-active')
+    this.latestActiveId = id
+    this.updateColumnGuideAt(pixelX, logicalIndex, value)
+  }
+
+  /** Snap active tile to a board index without animation lock. */
+  settleActive(id: number, index: number, value: number, tiles?: Tile[]) {
+    if (tiles) this.latestTiles = tiles
+    this.latestActiveId = id
+    const el = this.nodes.get(id)
+    if (!el) return
+    this.place(el, index, false)
+    el.classList.add('is-active')
+    this.updateColumnGuide(index, value, false)
   }
 
   private place(el: HTMLElement, index: number, animate: boolean) {
@@ -277,8 +318,18 @@ export class BoardView {
 
   /** Shadow length = gap to the tile above (or to the board top if clear). */
   private updateColumnGuide(index: number, value: number, animate: boolean) {
-    const { cell, x, y } = this.coords(index)
-    const tipY = this.guideTipY(index, this.latestActiveId)
+    const { x } = this.coords(index)
+    this.updateColumnGuideAt(x, index, value, animate)
+  }
+
+  private updateColumnGuideAt(
+    x: number,
+    logicalIndex: number,
+    value: number,
+    animate = false,
+  ) {
+    const { cell, y } = this.coords(logicalIndex)
+    const tipY = this.guideTipY(logicalIndex, this.latestActiveId)
     const height = Math.max(8, y - tipY)
 
     this.guide.classList.remove('hidden')
@@ -288,10 +339,12 @@ export class BoardView {
     this.guide.style.transition = animate
       ? `transform ${ACTIVE_STEP_MS}ms ${SLIDE_SIDE}, width ${ACTIVE_STEP_MS}ms ${EASE}, height ${ACTIVE_STEP_MS}ms ${EASE}`
       : 'none'
-    // Sit on top of the active tile, extending upward only across the gap
     this.guide.style.transform = `translate3d(${x}px, ${tipY}px, 0)`
 
-    // Restart "shadow runs forward" dash toward the tip
+    if (!animate) {
+      this.guideRunner.classList.remove('is-running')
+      return
+    }
     this.guideRunner.classList.remove('is-running')
     void this.guideRunner.offsetWidth
     this.guideRunner.classList.add('is-running')

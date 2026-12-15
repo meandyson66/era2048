@@ -1,9 +1,24 @@
+/** Compact HUD numbers so 10-digit scores do not blow the fixed score boxes. */
+function formatScore(n: number): string {
+  const v = Math.max(0, Math.floor(Number.isFinite(n) ? n : 0))
+  if (v < 10_000) return String(v)
+  if (v < 100_000_000) {
+    const w = v / 10_000
+    const digits = w >= 100 ? 0 : w >= 10 ? 1 : 2
+    return `${w.toFixed(digits)}万`
+  }
+  const y = v / 100_000_000
+  const digits = y >= 100 ? 0 : y >= 10 ? 1 : 2
+  return `${y.toFixed(digits)}亿`
+}
+
 export class Hud {
   readonly root: HTMLElement
   private scoreEl: HTMLElement
   private bestEl: HTMLElement
   private rewindBtn: HTMLButtonElement
   private muteBtn: HTMLButtonElement
+  private scoreRaw = 0
 
   constructor() {
     this.root = document.createElement('div')
@@ -26,9 +41,12 @@ export class Hud {
   }
 
   setScore(score: number, best: number, bump = false) {
-    const prev = Number(this.scoreEl.textContent || 0)
-    this.scoreEl.textContent = String(score)
-    this.bestEl.textContent = String(best)
+    const prev = this.scoreRaw
+    this.scoreRaw = score
+    this.scoreEl.textContent = formatScore(score)
+    this.scoreEl.title = String(Math.max(0, Math.floor(score)))
+    this.bestEl.textContent = formatScore(best)
+    this.bestEl.title = String(Math.max(0, Math.floor(best)))
     if (bump && score > prev) {
       const box = this.scoreEl.closest('.score-box')
       box?.classList.remove('is-bump')

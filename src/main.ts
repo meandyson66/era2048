@@ -6,6 +6,7 @@ import './styles/materials.css'
 
 import { isMuted, playLaunch, playShift, playWin, setMuted, unlockAudio } from './audio/sfx'
 import {
+  activeFreeColRange,
   applyAutoMerges,
   canMove,
   cloneSnapshot,
@@ -13,9 +14,11 @@ import {
   findAdjacentAutoMerges,
   hasWon,
   moveActiveHorizontal,
+  moveActiveToCol,
   moveTiles,
   type GameSnapshot,
 } from './game/board'
+import { COLS, ROWS } from './game/config'
 import { boardFromTiles, resetTileIds } from './game/tiles'
 import { eraForValue, maxTile } from './game/eras'
 import { spawnInitialTiles } from './game/spawn'
@@ -123,7 +126,7 @@ function refreshOverlays() {
   if (state.won && !state.continued) {
     boardView.showOverlay({
       title: '抵达奇点',
-      body: '2048 已折叠完成。要继续深潜吗？',
+      body: '4096 已折叠完成。要继续深潜吗？',
       actions: [
         { id: 'continue', label: '继续', primary: true },
         { id: 'restart', label: '新局' },
@@ -309,10 +312,14 @@ function bindInput() {
   })
 
   let tracking = false
-  let lastShiftX = 0
   let pendingUp = false
-  // One cell per threshold cross while dragging
-  const SHIFT_STEP = 36
+  let originFingerX = 0
+  let originTileX = 0
+  let originCol = 0
+  let dragMinCol = 0
+  let dragMaxCol = COLS - 1
+  let dragLogicalCol = 0
+  let dragValue = 2
 
   const waitReady = async () => {
     while (inputLocked || boardView.isAnimating) {
@@ -322,21 +329,67 @@ function bindInput() {
 
   const begin = (x: number) => {
     if (inputLocked || boardView.isAnimating || pendingUp) return
+    if (state.activeId == null) return
+    const active = state.tiles.find((t) => t.id === state.activeId)
+    if (!active) return
+    const range = activeFreeColRange(state.tiles, state.activeId)
+    if (!range) return
+
     tracking = true
-    lastShiftX = x
+    originFingerX = x
+    originTileX = boardView.getIndexX(active.index)
+    originCol = range.origin
+    dragMinCol = range.min
+    dragMaxCol = range.max
+    dragLogicalCol = range.origin
+    dragValue = active.value
   }
 
-  const drag = async (x: number) => {
+  const drag = (x: number) => {
     if (!tracking || inputLocked || boardView.isAnimating) return
-    const dx = x - lastShiftX
-    if (Math.abs(dx) < SHIFT_STEP) return
-    lastShiftX = x
-    await shiftActive(dx > 0 ? 'right' : 'left')
+    if (state.activeId == null) return
+
+    const pitch = boardView.getColumnPitch()
+    if (pitch <= 0) return
+
+    const bottom = ROWS - 1
+    const minX = boardView.getIndexX(bottom * COLS + dragMinCol)
+    const maxX = boardView.getIndexX(bottom * COLS + dragMaxCol)
+    const pixelX = Math.max(minX, Math.min(maxX, originTileX + (x - originFingerX)))
+
+    const logicalCol = Math.max(
+      dragMinCol,
+      Math.min(dragMaxCol, Math.round(originCol + (x - originFingerX) / pitch)),
+    )
+    boardView.dragActivePixel(
+      state.activeId,
+      pixelX,
+      bottom * COLS + logicalCol,
+      dragValue,
+    )
+
+    if (logicalCol !== dragLogicalCol) {
+      const result = moveActiveToCol(state.tiles, state.activeId, logicalCol)
+      if (result.moved) {
+        state.tiles = result.tiles
+        dragLogicalCol = logicalCol
+        playShift()
+      }
+    }
   }
 
   const release = async () => {
     if (!tracking && !pendingUp) return
+    const wasTracking = tracking
     tracking = false
+
+    if (wasTracking && state.activeId != null) {
+      const active = state.tiles.find((t) => t.id === state.activeId)
+      if (active) {
+        boardView.settleActive(state.activeId, active.index, active.value, state.tiles)
+      }
+    }
+
     pendingUp = true
     await waitReady()
     await launchUp()
@@ -361,7 +414,7 @@ function bindInput() {
     (e) => {
       if (!tracking) return
       e.preventDefault()
-      void drag(e.touches[0].clientX)
+      drag(e.touches[0].clientX)
     },
     { passive: false },
   )
@@ -383,7 +436,7 @@ function bindInput() {
   swipeSurface.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch') return
     if (!tracking) return
-    void drag(e.clientX)
+    drag(e.clientX)
   })
 
   swipeSurface.addEventListener('pointerup', (e) => {

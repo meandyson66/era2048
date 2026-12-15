@@ -257,14 +257,16 @@ body {
 }
 
 .score-box {
-  width: 4.75rem;
-  min-width: 4.75rem;
-  padding: 5px 8px;
+  width: 5.1rem;
+  min-width: 5.1rem;
+  max-width: 5.1rem;
+  padding: 5px 6px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
   text-align: center;
   transition: none;
+  overflow: hidden;
 }
 
 .score-box.is-bump {
@@ -281,12 +283,16 @@ body {
 
 .score-box strong {
   font-family: var(--font-display);
-  font-size: 1.05rem;
+  font-size: 0.95rem;
   font-weight: 700;
   display: block;
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum';
   min-height: 1.2em;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .toolbar {
