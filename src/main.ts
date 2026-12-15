@@ -69,8 +69,19 @@ let best = Number(localStorage.getItem(BEST_KEY) || 0)
 let previous: GameSnapshot | null = null
 let rewindAvailable = true
 let inputLocked = false
+/** True while background fuse cascade runs — blocks another launch, not left/right. */
+let mergeBusy = false
 let currentEraId = ''
 let gameMounted = false
+
+/** Keep the live controllable tile when cascade rewrites `state.tiles`. */
+function withLiveActive(tiles: typeof state.tiles): typeof state.tiles {
+  if (state.activeId == null) return tiles
+  const live = state.tiles.find((t) => t.id === state.activeId)
+  if (!live) return tiles
+  if (!tiles.some((t) => t.id === live.id)) return [...tiles, live]
+  return tiles.map((t) => (t.id === live.id ? { ...live } : t))
+}
 
 const hud = new Hud()
 const boardHost = document.createElement('div')
@@ -175,9 +186,9 @@ function rewind() {
   renderSync()
 }
 
-/** Left/right: only the new bottom tile */
+/** Left/right: only the new bottom tile (allowed during background merges). */
 async function shiftActive(dir: 'left' | 'right') {
-  if (inputLocked || boardView.isAnimating || !gameMounted) return
+  if (inputLocked || !gameMounted) return
   if (state.over || (state.won && !state.continued)) return
   if (state.activeId == null) return
 
@@ -185,21 +196,18 @@ async function shiftActive(dir: 'left' | 'right') {
   if (!result.moved) return
 
   state.tiles = result.tiles
-  inputLocked = true
   playShift()
   await boardView.slideTile(state.activeId, result.from, result.to, state.tiles)
   const active = state.tiles.find((t) => t.id === state.activeId)
   boardView.setActive(state.activeId, active?.index ?? null, active?.value ?? 2, state.tiles)
-  inputLocked = false
 }
 
-/** Release / up: pack up → brief settle/fuse → then new tile rises (web + Android). */
+/** Release / up: slide, then spawn + fuse in parallel; left/right stays free during fuse. */
 async function launchUp() {
-  if (inputLocked || boardView.isAnimating || !gameMounted) return
+  if (inputLocked || mergeBusy || boardView.isAnimating || !gameMounted) return
   if (state.over) return
   if (state.won && !state.continued) return
 
-  // Defer spawn so fuse isn't blocked by the new tile rising animation
   const result = moveTiles(state.tiles, 'up', {
     alreadyWon: state.won,
     continued: state.continued,
@@ -234,34 +242,39 @@ async function launchUp() {
     if (m.from !== m.to) roseIds.add(m.id)
   }
 
-  // Short settle on web & Android, then fuse
   await new Promise<void>((r) => window.setTimeout(r, 70))
-  await runAutoMergeCascade(roseIds)
 
-  // Spawn only after fuses so "stop then merge" feels immediate
+  // Spawn immediately — do not wait for merges
   const spawned = spawnTile(boardFromTiles(state.tiles))
   if (spawned) {
     const baby = createTile(spawned.value, spawned.index)
     state.tiles = [...state.tiles, baby]
     state.activeId = baby.id
-    await boardView.playSpawn(baby.id, baby.value, baby.index)
+    boardView.finishMove(state.tiles, state.activeId)
+    void boardView.playSpawn(baby.id, baby.value, baby.index)
   }
 
-  if (!state.won && hasWon(board())) state.won = true
-  const newlyWon = state.won && !prevWon
-  if (newlyWon) playWin()
-  if (newlyWon && !state.continued) {
-    state.over = false
-  } else if (!(state.won && !state.continued)) {
-    state.over = !canMove(board())
-  }
-
-  boardView.finishMove(state.tiles, state.activeId)
+  // Bottom tile is controllable while fuses run above
   inputLocked = false
-  refreshOverlays()
+  mergeBusy = true
+  try {
+    await runAutoMergeCascade(roseIds)
+    if (!state.won && hasWon(board())) state.won = true
+    const newlyWon = state.won && !prevWon
+    if (newlyWon) playWin()
+    if (newlyWon && !state.continued) {
+      state.over = false
+    } else if (!(state.won && !state.continued)) {
+      state.over = !canMove(board())
+    }
+    boardView.finishMove(state.tiles, state.activeId)
+    refreshOverlays()
+  } finally {
+    mergeBusy = false
+  }
 }
 
-/** Fuse every equal neighbor around settled tiles, then pack columns up. */
+/** Background cascade — preserves live active tile; does not lock left/right. */
 async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
   const prefer = new Set(preferKeepIds)
 
@@ -269,7 +282,7 @@ async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
     const packed = compactTilesUp(state.tiles, state.activeId)
     if (packed.moved) {
       for (const s of packed.shifts) prefer.add(s.id)
-      state.tiles = packed.tiles
+      state.tiles = withLiveActive(packed.tiles)
       await boardView.playCompacts(packed.shifts, state.tiles, state.activeId)
     }
 
@@ -277,7 +290,7 @@ async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
     if (!events.length) break
 
     const gain = events.reduce((sum, e) => sum + e.newValue, 0)
-    state.tiles = applyAutoMerges(state.tiles, events)
+    state.tiles = withLiveActive(applyAutoMerges(state.tiles, events))
     state.score += gain
     if (!state.won && hasWon(board())) state.won = true
 
@@ -291,7 +304,7 @@ async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
 
   const finalPack = compactTilesUp(state.tiles, state.activeId)
   if (finalPack.moved) {
-    state.tiles = finalPack.tiles
+    state.tiles = withLiveActive(finalPack.tiles)
     await boardView.playCompacts(finalPack.shifts, state.tiles, state.activeId)
   }
 }
@@ -336,7 +349,8 @@ function bindInput() {
   }
 
   const begin = (x: number) => {
-    if (inputLocked || boardView.isAnimating || pendingUp) return
+    // Allow drag during background merges; only block while launch slide is locked
+    if (inputLocked || pendingUp) return
     if (state.activeId == null) return
     const active = state.tiles.find((t) => t.id === state.activeId)
     if (!active) return
@@ -354,7 +368,7 @@ function bindInput() {
   }
 
   const drag = (x: number) => {
-    if (!tracking || inputLocked || boardView.isAnimating) return
+    if (!tracking || inputLocked) return
     if (state.activeId == null) return
 
     const pitch = boardView.getColumnPitch()

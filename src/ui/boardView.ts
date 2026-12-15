@@ -353,7 +353,11 @@ export class BoardView {
     this.guideRunner.classList.add('is-running')
   }
 
-  renderSync(tiles: Tile[], activeId: number | null = null) {
+  renderSync(
+    tiles: Tile[],
+    activeId: number | null = null,
+    options: { softActive?: boolean } = {},
+  ) {
     this.latestTiles = tiles
     this.latestActiveId = activeId
     const keep = new Set(tiles.map((t) => t.id))
@@ -367,6 +371,11 @@ export class BoardView {
       const el = this.ensureNode(tile.id, tile.value, tile.index)
       this.paintContent(el, tile.value)
       el.classList.remove('is-new', 'is-merged', 'is-ghost')
+      // Keep finger-drag transform on the controllable tile during background fuses
+      if (options.softActive && activeId != null && tile.id === activeId) {
+        el.classList.add('is-active')
+        continue
+      }
       this.place(el, tile.index, false)
     }
     const active = activeId != null ? tiles.find((t) => t.id === activeId) : null
@@ -512,30 +521,32 @@ export class BoardView {
     this.renderSync(tiles, activeId)
   }
 
-  /** Rise a newly spawned controllable tile after settle/fuse finishes. */
+  /** Rise a newly spawned controllable tile (does not block left/right input). */
   async playSpawn(id: number, value: number, index: number) {
-    this.animating = true
     const el = this.ensureNode(id, value, index)
     this.paintContent(el, value)
     el.classList.remove('is-merged', 'is-ghost', 'is-fusing')
-    el.classList.add('is-new')
+    el.classList.add('is-new', 'is-active')
     await this.riseFromBottom(el, index)
     el.classList.remove('is-new')
     this.setActive(id, index, value)
-    this.animating = false
   }
 
+  /** Background fuse FX — must not lock left/right control of the bottom tile. */
   async playAutoMerges(
     events: AutoMergeEvent[],
     finalTiles: Tile[],
     activeId: number | null,
   ) {
     if (!events.length) return
-    this.animating = true
 
     for (const e of events) {
+      if (activeId != null && (e.keepId === activeId || e.removeIds.includes(activeId))) {
+        continue
+      }
       const keep = this.nodes.get(e.keepId)
       for (let i = 0; i < e.removeIds.length; i++) {
+        if (activeId != null && e.removeIds[i] === activeId) continue
         const gone = this.nodes.get(e.removeIds[i])
         if (!gone) continue
         this.place(gone, e.removeFroms[i], false)
@@ -548,12 +559,14 @@ export class BoardView {
 
     for (const e of events) {
       for (const id of e.removeIds) {
+        if (activeId != null && id === activeId) continue
         this.nodes.get(id)?.classList.add('is-fusing')
       }
     }
 
     const fusions: Promise<void>[] = []
     for (const e of events) {
+      if (activeId != null && e.keepId === activeId) continue
       const keep = this.nodes.get(e.keepId)
       if (keep) {
         this.spawnScoreFloat(e.to, e.newValue)
@@ -566,6 +579,7 @@ export class BoardView {
         await wait(FUSE_MS)
         for (const e of events) {
           for (const id of e.removeIds) {
+            if (activeId != null && id === activeId) continue
             const gone = this.nodes.get(id)
             if (!gone) continue
             gone.remove()
@@ -576,35 +590,34 @@ export class BoardView {
       ...fusions,
     ])
 
-    this.renderSync(finalTiles, activeId)
-    this.animating = false
+    this.renderSync(finalTiles, activeId, { softActive: true })
   }
 
-  /** Animate tiles packing upward to fill vertical gaps. */
+  /** Background pack FX — does not lock bottom-tile control. */
   async playCompacts(
     shifts: CompactShift[],
     finalTiles: Tile[],
     activeId: number | null,
   ) {
-    if (!shifts.length) {
-      this.renderSync(finalTiles, activeId)
+    const filtered =
+      activeId == null ? shifts : shifts.filter((s) => s.id !== activeId)
+    if (!filtered.length) {
+      this.renderSync(finalTiles, activeId, { softActive: true })
       return
     }
-    this.animating = true
-    for (const s of shifts) {
+    for (const s of filtered) {
       const el = this.nodes.get(s.id)
       if (!el) continue
       this.place(el, s.from, false)
     }
     void this.tilesLayer.offsetWidth
-    for (const s of shifts) {
+    for (const s of filtered) {
       const el = this.nodes.get(s.id)
       if (!el) continue
       this.place(el, s.to, true)
     }
     await wait(SLIDE_MS)
-    this.renderSync(finalTiles, activeId)
-    this.animating = false
+    this.renderSync(finalTiles, activeId, { softActive: true })
   }
 
   showOverlay(content: { title: string; body: string; actions: { label: string; id: string; primary?: boolean }[] }) {
