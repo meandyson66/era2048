@@ -1,0 +1,24 @@
+{
+  "name": "era2048",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Era2048 — 时空折叠：网页版与安卓版创意 2048",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:open": "npx cap open android",
+    "android:add": "npx cap add android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.2",
+    "@capacitor/core": "^7.4.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.2",
+    "typescript": "~5.7.2",
+    "vite": "^6.0.0"
+  }
+}

@@ -1,0 +1,19 @@
+node_modules
+dist
+.DS_Store
+*.local
+.env
+.env.*
+
+# Capacitor / Android
+android/.gradle
+android/app/build
+android/build
+android/captures
+android/local.properties
+android/*.iml
+android/.idea
+*.apk
+*.aab
+*.keystore
+*.jks
