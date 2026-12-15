@@ -19,9 +19,9 @@ import {
   type GameSnapshot,
 } from './game/board'
 import { COLS, ROWS } from './game/config'
-import { boardFromTiles, resetTileIds } from './game/tiles'
+import { boardFromTiles, createTile, resetTileIds } from './game/tiles'
 import { eraForValue, maxTile } from './game/eras'
-import { spawnInitialTiles } from './game/spawn'
+import { spawnInitialTiles, spawnTile } from './game/spawn'
 import {
   applyAgeTheme,
   ensureMaterialsReady,
@@ -193,15 +193,17 @@ async function shiftActive(dir: 'left' | 'right') {
   inputLocked = false
 }
 
-/** Release / up: whole board goes up, then a new controllable tile rises */
+/** Release / up: pack up → brief settle/fuse → then new tile rises (web + Android). */
 async function launchUp() {
   if (inputLocked || boardView.isAnimating || !gameMounted) return
   if (state.over) return
   if (state.won && !state.continued) return
 
+  // Defer spawn so fuse isn't blocked by the new tile rising animation
   const result = moveTiles(state.tiles, 'up', {
     alreadyWon: state.won,
     continued: state.continued,
+    spawn: false,
   })
   if (!result.moved) return
 
@@ -209,42 +211,52 @@ async function launchUp() {
   previous = cloneSnapshot(state)
   state = {
     tiles: result.tiles,
-    activeId: result.spawnedId,
+    activeId: null,
     score: state.score + result.scoreGain,
     won: result.won || state.won,
     over: false,
     continued: state.continued,
   }
 
-  const newlyWon = state.won && !prevWon
-  if (newlyWon && !state.continued) {
-    state.over = false
-  } else {
-    state.over = !canMove(board())
-  }
-
   persistBest()
   inputLocked = true
-  // Update score quietly on launch — bump only when merges actually add points later
   hud.setScore(state.score, best, false)
   hud.setRewindEnabled(rewindAvailable, previous !== null)
   applyEra()
   playLaunch()
-  if (newlyWon) playWin()
 
   await boardView.playMove(result.motions, state.tiles, result.scoreGain)
-  boardView.finishMove(state.tiles, state.activeId)
+  boardView.finishMove(state.tiles, null)
 
-  // Rising / relocated tiles attract equal neighbors on all four sides
   const roseIds = new Set<number>()
   for (const m of result.motions) {
     if (m.spawn || m.absorbed) continue
     if (m.from !== m.to) roseIds.add(m.id)
   }
 
-  // Brief settle: touch neighbor, then fuse (keep snappy on mobile)
-  await new Promise<void>((r) => window.setTimeout(r, 90))
+  // Short settle on web & Android, then fuse
+  await new Promise<void>((r) => window.setTimeout(r, 70))
   await runAutoMergeCascade(roseIds)
+
+  // Spawn only after fuses so "stop then merge" feels immediate
+  const spawned = spawnTile(boardFromTiles(state.tiles))
+  if (spawned) {
+    const baby = createTile(spawned.value, spawned.index)
+    state.tiles = [...state.tiles, baby]
+    state.activeId = baby.id
+    await boardView.playSpawn(baby.id, baby.value, baby.index)
+  }
+
+  if (!state.won && hasWon(board())) state.won = true
+  const newlyWon = state.won && !prevWon
+  if (newlyWon) playWin()
+  if (newlyWon && !state.continued) {
+    state.over = false
+  } else if (!(state.won && !state.continued)) {
+    state.over = !canMove(board())
+  }
+
+  boardView.finishMove(state.tiles, state.activeId)
   inputLocked = false
   refreshOverlays()
 }
@@ -254,14 +266,11 @@ async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
   const prefer = new Set(preferKeepIds)
 
   for (let guard = 0; guard < 48; guard++) {
-    // Pack first so vertical equals actually touch before fusing
     const packed = compactTilesUp(state.tiles, state.activeId)
     if (packed.moved) {
       for (const s of packed.shifts) prefer.add(s.id)
       state.tiles = packed.tiles
       await boardView.playCompacts(packed.shifts, state.tiles, state.activeId)
-      // Tiny beat after pack-into-neighbor before fuse
-      await new Promise<void>((r) => window.setTimeout(r, 40))
     }
 
     const events = findAdjacentAutoMerges(state.tiles, state.activeId, prefer)
@@ -280,15 +289,10 @@ async function runAutoMergeCascade(preferKeepIds: Set<number> = new Set()) {
     await boardView.playAutoMerges(events, state.tiles, state.activeId)
   }
 
-  // Final pack after last merge round
   const finalPack = compactTilesUp(state.tiles, state.activeId)
   if (finalPack.moved) {
     state.tiles = finalPack.tiles
     await boardView.playCompacts(finalPack.shifts, state.tiles, state.activeId)
-  }
-
-  if (!(state.won && !state.continued)) {
-    state.over = !canMove(board())
   }
 }
 

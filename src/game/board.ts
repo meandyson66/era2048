@@ -264,7 +264,12 @@ export function moveActiveHorizontal(
 export function moveTiles(
   tiles: Tile[],
   dir: Direction,
-  options: { alreadyWon: boolean; continued: boolean } = {
+  options: {
+    alreadyWon: boolean
+    continued: boolean
+    /** When false, pack/slide only — caller spawns after settle/fuse. */
+    spawn?: boolean
+  } = {
     alreadyWon: false,
     continued: false,
   },
@@ -276,6 +281,7 @@ export function moveTiles(
   let changed = false
   // Up: pack only — equal tiles stop adjacent, then fuse after a settle pause
   const allowMerge = dir !== 'up'
+  const doSpawn = options.spawn !== false
 
   const lineCount = dir === 'left' || dir === 'right' ? ROWS : COLS
   for (let line = 0; line < lineCount; line++) {
@@ -309,25 +315,27 @@ export function moveTiles(
 
   let nextTiles = [...packedTiles]
   let board = boardFromTiles(nextTiles)
-  const spawned = spawnValue(board)
   let spawnedIndex: number | null = null
   let spawnedId: number | null = null
 
-  if (spawned) {
-    board = spawned.board
-    spawnedIndex = spawned.index
-    const baby = createTile(spawned.value, spawned.index)
-    spawnedId = baby.id
-    nextTiles = [...nextTiles, baby]
-    motions.push({
-      id: baby.id,
-      value: baby.value,
-      from: baby.index,
-      to: baby.index,
-      merged: false,
-      absorbed: false,
-      spawn: true,
-    })
+  if (doSpawn) {
+    const spawned = spawnValue(board)
+    if (spawned) {
+      board = spawned.board
+      spawnedIndex = spawned.index
+      const baby = createTile(spawned.value, spawned.index)
+      spawnedId = baby.id
+      nextTiles = [...nextTiles, baby]
+      motions.push({
+        id: baby.id,
+        value: baby.value,
+        from: baby.index,
+        to: baby.index,
+        merged: false,
+        absorbed: false,
+        spawn: true,
+      })
+    }
   }
 
   const justWon = !options.alreadyWon && hasWon(board)

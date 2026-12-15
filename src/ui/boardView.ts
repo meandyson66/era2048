@@ -512,6 +512,19 @@ export class BoardView {
     this.renderSync(tiles, activeId)
   }
 
+  /** Rise a newly spawned controllable tile after settle/fuse finishes. */
+  async playSpawn(id: number, value: number, index: number) {
+    this.animating = true
+    const el = this.ensureNode(id, value, index)
+    this.paintContent(el, value)
+    el.classList.remove('is-merged', 'is-ghost', 'is-fusing')
+    el.classList.add('is-new')
+    await this.riseFromBottom(el, index)
+    el.classList.remove('is-new')
+    this.setActive(id, index, value)
+    this.animating = false
+  }
+
   async playAutoMerges(
     events: AutoMergeEvent[],
     finalTiles: Tile[],
