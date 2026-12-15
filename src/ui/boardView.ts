@@ -29,7 +29,6 @@ function inkTone(ink: string): 'light' | 'dark' {
 
 export class BoardView {
   readonly root: HTMLElement
-  private scene: HTMLElement
   private wrap: HTMLElement
   private tilesLayer: HTMLElement
   private fxLayer: HTMLElement
@@ -58,7 +57,6 @@ export class BoardView {
         <div class="overlay hidden"></div>
       </div>
     `
-    this.scene = host
     this.wrap = host.querySelector('.board-wrap')!
     this.tilesLayer = host.querySelector('.tiles-layer')!
     this.fxLayer = host.querySelector('.fx-layer')!
