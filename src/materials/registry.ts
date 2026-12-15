@@ -14,8 +14,21 @@ const tileOverrides = new Map<number, string>()
 const bgOverrides = new Map<MaterialAgeId, string>()
 const tileUrls = new Map<number, string>()
 const bgUrls = new Map<MaterialAgeId, string>()
+/** Values whose loaded texture already contains engraved digits. */
+const bakedDigitTiles = new Set<number>()
 
 let ready: Promise<void> | null = null
+
+/** Resolve config paths like `/textures/...` against Vite `base` (e.g. `/era2048/`). */
+function resolveAssetPath(path: string): string {
+  if (!path) return path
+  if (/^(https?:|data:|blob:)/i.test(path)) return path
+  const base = import.meta.env.BASE_URL || '/'
+  if (path.startsWith('/')) {
+    return `${base.replace(/\/?$/, '/')}${path.replace(/^\//, '')}`
+  }
+  return `${base.replace(/\/?$/, '/')}${path}`
+}
 
 export function getMaterialConfig(): MaterialConfig {
   return config
@@ -62,8 +75,9 @@ export function setExternalBackgroundTexture(age: MaterialAgeId, url: string | n
 function tryLoadExternal(path: string): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image()
+    const resolved = resolveAssetPath(path)
     // Cache-bust so refreshed crops always load
-    const url = `${path}${path.includes('?') ? '&' : '?'}v=${Date.now()}`
+    const url = `${resolved}${resolved.includes('?') ? '&' : '?'}v=${Date.now()}`
     img.onload = () => resolve(url)
     img.onerror = () => resolve(null)
     img.src = url
@@ -90,10 +104,13 @@ export async function ensureMaterialsReady(): Promise<void> {
       ? Math.min(1024, config.backgroundSize || 2048)
       : config.backgroundSize || 2048
 
+    bakedDigitTiles.clear()
+
     await Promise.all(
       listTileValues().map(async (value) => {
         if (tileOverrides.has(value)) {
           tileUrls.set(value, tileOverrides.get(value)!)
+          bakedDigitTiles.add(value)
           return
         }
         const def = getTileDef(value)
@@ -104,6 +121,7 @@ export async function ensureMaterialsReady(): Promise<void> {
           const hit = await tryLoadExternal(path)
           if (hit) {
             tileUrls.set(value, hit)
+            bakedDigitTiles.add(value)
             return
           }
         }
@@ -149,7 +167,12 @@ export function resolveTileMaterial(value: number): ResolvedTileMaterial {
     tileUrls.get(value) ||
     tileUrls.get(key) ||
     ''
-  return { value, def, textureUrl }
+  const bakedDigits =
+    bakedDigitTiles.has(value) ||
+    bakedDigitTiles.has(key) ||
+    tileOverrides.has(value) ||
+    tileOverrides.has(key)
+  return { value, def, textureUrl, bakedDigits }
 }
 
 export function resolveBackgroundUrl(ageId: MaterialAgeId): string {

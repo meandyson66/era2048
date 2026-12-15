@@ -200,9 +200,10 @@ export class BoardView {
     el.style.setProperty('--tile-stroke-color', mat.def.stroke)
     el.style.setProperty('--tile-glow', mat.def.glow)
     // Photo tiles already include engraved digits — use texture as-is, no overlay.
-    const baked = Boolean(mat.textureUrl)
-    if (baked) {
-      el.dataset.bakedDigits = '1'
+    const baked = Boolean(mat.textureUrl && mat.bakedDigits)
+    if (mat.textureUrl) {
+      if (baked) el.dataset.bakedDigits = '1'
+      else delete el.dataset.bakedDigits
       el.style.setProperty('--tile-tex', `url("${mat.textureUrl}")`)
     } else {
       delete el.dataset.bakedDigits

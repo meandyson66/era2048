@@ -53,4 +53,6 @@ export interface ResolvedTileMaterial {
   value: number
   def: TileMaterialDef
   textureUrl: string
+  /** True when texture already contains engraved digits (photo assets). */
+  bakedDigits: boolean
 }
