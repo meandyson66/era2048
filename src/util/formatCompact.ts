@@ -1,6 +1,6 @@
 /**
  * Game-style English compact numbers: 1K / 1M / 1B / 1T …
- * Keeps full digits below 1000.
+ * Keeps full digits below 1000. Prefers short labels (1024 → 1K).
  */
 export function formatCompact(n: number): string {
   const v = Math.max(0, Math.floor(Number.isFinite(n) ? n : 0))
@@ -16,9 +16,13 @@ export function formatCompact(n: number): string {
   for (const { div, suffix } of units) {
     if (v < div) continue
     const x = v / div
-    const digits = x >= 100 ? 0 : x >= 10 ? 1 : 2
+    // Near-integer → drop decimals (1024 → 1K, not 1.02K)
+    if (Math.abs(x - Math.round(x)) < 0.035) {
+      return `${Math.round(x)}${suffix}`
+    }
+    const digits = x >= 100 ? 0 : 1
     let s = x.toFixed(digits)
-    s = s.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1')
+    s = s.replace(/\.0$/, '')
     return `${s}${suffix}`
   }
 

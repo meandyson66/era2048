@@ -23,6 +23,22 @@
 
 下载附件 `era2048-android.apk`。若已安装旧版，请先卸载再装，以免仍是旧包。手机需允许「未知来源」。
 
+## 静态网页包
+
+可把打包后的静态文件放到任意网站空间，别人点开链接就能玩：
+
+```bash
+npm install
+npm run build:static
+```
+
+输出：
+
+- `release-web/era2048-web/` 文件夹
+- `release-web/era2048-web.zip`
+
+GitHub Releases 也会附带 `era2048-web.zip`。
+
 ## 本地开发（网页）
 
 ```bash

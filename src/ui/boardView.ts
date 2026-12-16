@@ -234,8 +234,21 @@ export class BoardView {
   private paintContent(el: HTMLElement, value: number) {
     const mat = resolveTileMaterial(value)
     const label = formatCompact(value)
+    const abbreviated = label !== String(value)
     el.dataset.v = String(value)
-    el.dataset.digits = String(label.length)
+    // Compact labels: keep nearly as large as short raw numbers (1K ≈ 2-digit size)
+    const digitKey = abbreviated
+      ? label.length <= 2
+        ? 2
+        : label.length <= 3
+          ? 2
+          : label.length <= 4
+            ? 3
+            : 4
+      : Math.min(6, String(value).length)
+    el.dataset.digits = String(digitKey)
+    if (abbreviated) el.dataset.compact = '1'
+    else delete el.dataset.compact
     el.dataset.material = mat.def.kind
     el.dataset.matName = mat.def.name
     el.dataset.inkTone = inkTone(mat.def.ink)
@@ -246,9 +259,11 @@ export class BoardView {
     el.style.setProperty('--tile-ink', mat.def.ink)
     el.style.setProperty('--tile-stroke-color', mat.def.stroke)
     el.style.setProperty('--tile-glow', mat.def.glow)
-    // Baked engraving only when the on-tile text still matches the raw value
-    const baked = Boolean(mat.textureUrl && mat.bakedDigits && label === String(value))
-    if (mat.textureUrl) {
+    // Photo engravings only when label matches raw value; otherwise hide tex
+    // so old "1024" carve does not ghost under "1K".
+    const baked = Boolean(mat.textureUrl && mat.bakedDigits && !abbreviated)
+    const useTex = Boolean(mat.textureUrl && (!mat.bakedDigits || !abbreviated))
+    if (useTex) {
       if (baked) el.dataset.bakedDigits = '1'
       else delete el.dataset.bakedDigits
       el.style.setProperty('--tile-tex', `url("${mat.textureUrl}")`)

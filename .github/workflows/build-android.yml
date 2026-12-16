@@ -27,6 +27,8 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - run: npm ci
       - run: npm run build
+      - run: sudo apt-get update && sudo apt-get install -y zip
+      - run: node scripts/pack-static.mjs
       - run: npx cap sync android
       - name: Build debug APK
         working-directory: android
@@ -41,6 +43,7 @@ jobs:
         run: |
           mkdir -p dist-apk
           cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/era2048-android.apk
+          cp release-web/era2048-web.zip dist-apk/era2048-web.zip
           VERSION=$(node -p "require('./package.json').version")
           echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "SHA_SHORT=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
@@ -52,22 +55,28 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION }}
-          name: Era2048 Android v${{ env.APP_VERSION }}
+          name: Era2048 v${{ env.APP_VERSION }}
           body: |
-            ## 安卓版下载
+            ## 下载
 
-            - 文件：`era2048-android.apk`（可直接安装）
+            - 安卓：`era2048-android.apk`（可直接安装）
+            - 静态网页包：`era2048-web.zip`（上传到任意静态网站即可打开游玩）
             - 版本：`v${{ env.APP_VERSION }}`
             - 提交：`${{ env.SHA_SHORT }}`
-            - 修复：贴图路径 / 方块数字显示（Capacitor）
+            - 本版：紧凑数字 `1K` 字号与雕刻、静态部署贴图路径
 
-            ### 安装说明
+            ### 安卓安装
             1. 先卸载旧版 Era2048（避免装到旧包）
             2. 下载本页的 `era2048-android.apk`
             3. 允许「未知来源」后安装
 
-            网页版：https://meandyson66.github.io/era2048/
-          files: dist-apk/era2048-android.apk
+            ### 静态网页
+            解压 `era2048-web.zip`，把全部文件放到网站根目录或子目录，打开 `index.html` 所在链接即可。
+
+            在线网页版：https://meandyson66.github.io/era2048/
+          files: |
+            dist-apk/era2048-android.apk
+            dist-apk/era2048-web.zip
           make_latest: true
           fail_on_unmatched_files: true
         env:

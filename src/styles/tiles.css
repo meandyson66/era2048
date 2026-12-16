@@ -104,6 +104,22 @@
   --tile-stroke: 0.04em;
 }
 
+/* Abbreviated K/M/B labels — bump size to match earlier short tiles */
+.tile[data-compact='1'][data-digits='2'] {
+  --tile-num: 46cqmin;
+  --tile-stroke: 0.065em;
+}
+
+.tile[data-compact='1'][data-digits='3'] {
+  --tile-num: 36cqmin;
+  --tile-stroke: 0.055em;
+}
+
+.tile[data-compact='1'][data-digits='4'] {
+  --tile-num: 28cqmin;
+  --tile-stroke: 0.05em;
+}
+
 .tile-value {
   font-family: var(--font-tile);
   font-weight: 700;

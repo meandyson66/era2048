@@ -42,9 +42,18 @@ function resolveAssetPath(path: string): string {
   if (/^(https?:|data:|blob:)/i.test(path)) return path
   const cleaned = path.replace(/^\//, '')
   const base = import.meta.env.BASE_URL || '/'
-  // Capacitor (androidScheme https://localhost) & relative builds: origin-absolute
+  // Relative builds: resolve against the page folder so CSS url() and subpath
+  // hosts ( /game/ ) do not look under /assets/textures.
   if (base === './' || base === '.' || base === '') {
-    return `/${cleaned}`
+    try {
+      const page = new URL(window.location.href)
+      if (!page.pathname.endsWith('/')) {
+        page.pathname = page.pathname.replace(/\/[^/]*$/, '/')
+      }
+      return new URL(cleaned, page.href).href
+    } catch {
+      return `./${cleaned}`
+    }
   }
   const prefix = base.endsWith('/') ? base : `${base}/`
   return `${prefix}${cleaned}`
